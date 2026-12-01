@@ -122,3 +122,17 @@ fn settings_sync_leaves_a_missing_status_cache_for_the_daemon() {
     );
     drop(env);
 }
+
+#[test]
+fn status_reader_names_the_cause_of_an_unsafe_open() {
+    let env = TestEnv::new("status_read_unsafe_cause");
+    let victim = env.home().join("synthetic-victim.json");
+    std::fs::write(&victim, b"{}").unwrap();
+    std::os::unix::fs::symlink(&victim, crate::storage::status_json_path()).unwrap();
+    let result = read_status_file().map(|_| ());
+    drop(env);
+    assert_eq!(
+        result,
+        Err("Status file could not be opened safely (ELOOP)".into())
+    );
+}

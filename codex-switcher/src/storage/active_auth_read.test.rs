@@ -92,3 +92,21 @@ fn active_auth_reader_names_the_cause_of_an_unsafe_open() {
         Err("Active credential file could not be opened safely (ELOOP)".into())
     );
 }
+
+/// A dangling symlink is never an absent file: it must not read as the
+/// signed-out state.
+#[test]
+fn active_auth_reader_reports_a_dangling_symlink_as_unsafe_not_missing() {
+    let env = TestEnv::new("auth_read_dangling");
+    symlink(
+        env.home().join("synthetic-absent-target.json"),
+        crate::storage::auth_json_path(),
+    )
+    .unwrap();
+    let result = read_active_auth_json();
+    drop(env);
+    assert_eq!(
+        result,
+        Err("Active credential file could not be opened safely (ELOOP)".into())
+    );
+}

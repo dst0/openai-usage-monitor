@@ -206,5 +206,15 @@ fn compare_write_reports_missing_and_unsafe_auth_distinctly() {
         Err("Active credential file could not be opened safely (ELOOP)".into())
     );
     assert_eq!(read_auth(&victim), original);
+
+    fs::remove_file(&path).unwrap();
+    std::os::unix::fs::symlink(path.with_file_name("synthetic-absent.json"), &path).unwrap();
+    let dangling =
+        ActiveAuthCompareWriteService::new(&path)
+            .execute(&original, &auth("new-refresh"), || Ok(false));
+    assert_eq!(
+        dangling,
+        Err("Active credential file could not be opened safely (ELOOP)".into())
+    );
     cleanup(&path);
 }

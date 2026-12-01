@@ -87,3 +87,7 @@ impl ActiveAuthCreateService {
         result
     }
 }
+
+#[cfg(test)]
+#[path = "active_auth_create_service.test.rs"]
+mod tests;

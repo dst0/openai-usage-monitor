@@ -139,12 +139,23 @@ fn registry_autoimport_cannot_replace_a_concurrent_registry_creation() {
 /// (a full disk, a read-only home) the error names the errno, not the path.
 #[test]
 fn registry_staging_failure_names_its_cause() {
+    // Root ignores directory modes, so the staging create would succeed.
+    // SAFETY: geteuid has no inputs and does not access Rust-managed memory.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    struct RestoreMode(std::path::PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700));
+        }
+    }
     let env = crate::distribution::test_helper::TestEnv::new("registry_staging_cause");
     AccountsRegistryTransactionService::save(&AccountsFile::default()).unwrap();
-    let home = env.home().to_path_buf();
-    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let restore = RestoreMode(env.home().to_path_buf());
+    std::fs::set_permissions(&restore.0, std::fs::Permissions::from_mode(0o500)).unwrap();
     let outcome = AccountsRegistryTransactionService::save(&AccountsFile::default());
-    std::fs::set_permissions(&home, std::fs::Permissions::from_mode(0o700)).unwrap();
+    drop(restore);
     drop(env);
     assert_eq!(
         outcome,

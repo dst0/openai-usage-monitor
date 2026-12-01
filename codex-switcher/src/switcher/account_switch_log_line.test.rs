@@ -102,3 +102,40 @@ fn a_secret_inside_the_recovery_error_stays_hidden() {
     );
     assert!(!line.contains(ACCOUNT) && !line.contains(EMAIL), "{line}");
 }
+
+/// The trade-off of putting the references last: when the error text itself
+/// carries an unquoted sensitive key, the redactor hides the references too.
+/// That is the fail-closed outcome, and the error up to that key survives.
+#[test]
+fn an_unquoted_sensitive_key_in_the_error_hides_the_references_too() {
+    let error = "Desktop session=synthetic-session failed";
+    for line in [
+        AccountSwitchLogLine::recovery_failed(ACCOUNT, EMAIL, error),
+        AccountSwitchLogLine::switched(ACCOUNT, EMAIL, &Some(error.to_string())),
+    ] {
+        let logged = logged(&line);
+        assert!(logged.contains("Desktop session=session_"), "{logged}");
+        assert!(!logged.contains("failed"), "{logged}");
+        assert!(
+            !logged.contains("account_ref=") && !logged.contains(ACCOUNT),
+            "{logged}"
+        );
+    }
+}
+
+#[test]
+fn recovery_failure_line_is_exact_after_redaction() {
+    let line = logged(&AccountSwitchLogLine::recovery_failed(
+        ACCOUNT,
+        EMAIL,
+        "owner discovery timed out",
+    ));
+    assert_eq!(
+        line,
+        format!(
+            "Switched but recovery had error: owner discovery timed out email_ref={} account_ref={}",
+            email_ref(),
+            account_ref()
+        )
+    );
+}

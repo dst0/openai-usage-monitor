@@ -68,7 +68,9 @@ fn acquire_switcher_lock(exclusive: bool) -> Result<File, String> {
         .create(true)
         .truncate(false)
         .open(&lock_path)
-        .map_err(|e| format!("Failed to open lockfile {}: {}", lock_path.display(), e))?;
+        .map_err(|error| {
+            IoFailureCause::describe("Monitor lock file could not be opened", &error)
+        })?;
     let _ = fs::set_permissions(&lock_path, fs::Permissions::from_mode(0o600));
 
     lock_wait_budget::lock_switcher(&file, exclusive)?;

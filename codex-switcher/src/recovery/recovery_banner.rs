@@ -158,10 +158,7 @@ impl RecoveryBanner {
         while Instant::now() < deadline {
             if matches!(std::fs::read(&ready), Ok(ref bytes) if bytes == b"visible\n") {
                 let _ = std::fs::remove_file(&ready);
-                crate::runtime_print!(
-                    "RECOVERY_BANNER_CONFIRMED operation_id={operation_id} targets={}",
-                    ids.len()
-                );
+                crate::runtime_print!("{}", confirmed_line(operation_id, ids.len()));
                 return Ok(Self {
                     expected_process: capture.process.clone(),
                     child: Some(child),
@@ -277,6 +274,12 @@ pub(super) fn banner_helper_candidates() -> Vec<PathBuf> {
         .into_iter()
         .filter(|path| path.is_file())
         .collect()
+}
+
+/// `operation_id` is a sensitive key whose unquoted value hides the rest of a
+/// background line, so it comes last.
+fn confirmed_line(operation_id: &str, targets: usize) -> String {
+    format!("RECOVERY_BANNER_CONFIRMED targets={targets} operation_id={operation_id}")
 }
 
 #[cfg(test)]

@@ -64,7 +64,10 @@ fn load_rejects_symlink_even_with_valid_json_target() {
     fs::set_permissions(&target, fs::Permissions::from_mode(0o600)).unwrap();
     symlink(&target, DistributionJournal::journal_path(&home)).unwrap();
 
-    assert!(DistributionJournal::load(&home).is_err());
+    assert_eq!(
+        DistributionJournal::load(&home).err(),
+        Some("Distribution journal could not be opened safely (ELOOP)".into())
+    );
     fs::remove_dir_all(home).unwrap();
 }
 

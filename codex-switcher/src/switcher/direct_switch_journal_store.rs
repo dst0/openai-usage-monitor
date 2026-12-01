@@ -115,8 +115,12 @@ impl DirectSwitchJournalStore {
             if named_stage.dev() != staged.dev() || named_stage.ino() != staged.ino() {
                 return Err("Direct switch staging identity changed".into());
             }
-            fs::hard_link(&temp, &path)
-                .map_err(|_| "A direct switch intent already exists".to_string())?;
+            fs::hard_link(&temp, &path).map_err(|error| match error.kind() {
+                std::io::ErrorKind::AlreadyExists => {
+                    "A direct switch intent already exists".to_string()
+                }
+                _ => IoFailureCause::describe("Direct switch intent could not be linked", &error),
+            })?;
             fs::remove_file(&temp).map_err(|error| {
                 IoFailureCause::describe("Direct switch staging file could not be removed", &error)
             })?;
