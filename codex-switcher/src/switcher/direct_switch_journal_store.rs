@@ -1,4 +1,5 @@
 use super::DirectSwitchJournal;
+use crate::storage::io_failure_cause::IoFailureCause;
 use std::fs::{self, File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
@@ -23,11 +24,16 @@ impl DirectSwitchJournalStore {
         {
             Ok(file) => file,
             Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err("Direct switch intent could not be opened safely".into()),
+            Err(error) => {
+                return Err(IoFailureCause::describe(
+                    "Direct switch intent could not be opened safely",
+                    &error,
+                ))
+            }
         };
-        let opened = file
-            .metadata()
-            .map_err(|_| "Direct switch intent metadata is unavailable".to_string())?;
+        let opened = file.metadata().map_err(|error| {
+            IoFailureCause::describe("Direct switch intent metadata is unavailable", &error)
+        })?;
         private_file(&opened)?;
         if opened.len() > MAX_BYTES {
             return Err("Direct switch intent is oversized".into());
@@ -36,12 +42,15 @@ impl DirectSwitchJournalStore {
         Read::by_ref(&mut file)
             .take(MAX_BYTES + 1)
             .read_to_end(&mut bytes)
-            .map_err(|_| "Direct switch intent could not be read".to_string())?;
+            .map_err(|error| {
+                IoFailureCause::describe("Direct switch intent could not be read", &error)
+            })?;
         if bytes.len() as u64 > MAX_BYTES {
             return Err("Direct switch intent is oversized".into());
         }
-        let named = fs::symlink_metadata(&path)
-            .map_err(|_| "Direct switch intent changed during read".to_string())?;
+        let named = fs::symlink_metadata(&path).map_err(|error| {
+            IoFailureCause::describe("Direct switch intent changed during read", &error)
+        })?;
         private_file(&named)?;
         if named.dev() != opened.dev() || named.ino() != opened.ino() {
             return Err("Direct switch intent changed during read".into());
@@ -54,7 +63,9 @@ impl DirectSwitchJournalStore {
 
     pub(super) fn create(home: &Path, journal: &DirectSwitchJournal) -> Result<(), String> {
         journal.validate()?;
-        fs::create_dir_all(home).map_err(|_| "Direct switch home is unavailable".to_string())?;
+        fs::create_dir_all(home).map_err(|error| {
+            IoFailureCause::describe("Direct switch home is unavailable", &error)
+        })?;
         let bytes = serde_json::to_vec(journal)
             .map_err(|_| "Direct switch intent could not be encoded".to_string())?;
         if bytes.len() as u64 > MAX_BYTES {
@@ -75,31 +86,45 @@ impl DirectSwitchJournalStore {
             .custom_flags(libc::O_NOFOLLOW)
             .mode(0o600)
             .open(&temp)
-            .map_err(|_| "Direct switch staging file could not be created".to_string())?;
-        let staged = file
-            .metadata()
-            .map_err(|_| "Direct switch staging identity is unavailable".to_string())?;
+            .map_err(|error| {
+                IoFailureCause::describe("Direct switch staging file could not be created", &error)
+            })?;
+        let staged = file.metadata().map_err(|error| {
+            IoFailureCause::describe("Direct switch staging identity is unavailable", &error)
+        })?;
         let result = (|| {
             file.write_all(&bytes)
                 .and_then(|_| file.sync_all())
-                .map_err(|_| "Direct switch staging file could not be saved".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe(
+                        "Direct switch staging file could not be saved",
+                        &error,
+                    )
+                })?;
             file.set_permissions(fs::Permissions::from_mode(0o600))
-                .map_err(|_| "Direct switch staging mode could not be set".to_string())?;
-            file.sync_all()
-                .map_err(|_| "Direct switch staging file could not be saved".to_string())?;
-            let named_stage = fs::symlink_metadata(&temp)
-                .map_err(|_| "Direct switch staging identity changed".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe("Direct switch staging mode could not be set", &error)
+                })?;
+            file.sync_all().map_err(|error| {
+                IoFailureCause::describe("Direct switch staging file could not be saved", &error)
+            })?;
+            let named_stage = fs::symlink_metadata(&temp).map_err(|error| {
+                IoFailureCause::describe("Direct switch staging identity changed", &error)
+            })?;
             private_file(&named_stage)?;
             if named_stage.dev() != staged.dev() || named_stage.ino() != staged.ino() {
                 return Err("Direct switch staging identity changed".into());
             }
             fs::hard_link(&temp, &path)
                 .map_err(|_| "A direct switch intent already exists".to_string())?;
-            fs::remove_file(&temp)
-                .map_err(|_| "Direct switch staging file could not be removed".to_string())?;
+            fs::remove_file(&temp).map_err(|error| {
+                IoFailureCause::describe("Direct switch staging file could not be removed", &error)
+            })?;
             File::open(home)
                 .and_then(|directory| directory.sync_all())
-                .map_err(|_| "Direct switch intent directory sync failed".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe("Direct switch intent directory sync failed", &error)
+                })?;
             if Self::load(home)?.as_ref() != Some(journal) {
                 return Err("Direct switch intent readback failed".into());
             }
@@ -123,11 +148,14 @@ impl DirectSwitchJournalStore {
             return Err("Direct switch intent changed before cleanup".into());
         }
         let path = Self::path(home);
-        fs::remove_file(&path)
-            .map_err(|_| "Direct switch intent could not be cleared".to_string())?;
+        fs::remove_file(&path).map_err(|error| {
+            IoFailureCause::describe("Direct switch intent could not be cleared", &error)
+        })?;
         File::open(home)
             .and_then(|directory| directory.sync_all())
-            .map_err(|_| "Direct switch intent directory sync failed".to_string())
+            .map_err(|error| {
+                IoFailureCause::describe("Direct switch intent directory sync failed", &error)
+            })
     }
 }
 

@@ -1,3 +1,4 @@
+use super::io_failure_cause::IoFailureCause;
 use crate::models::AuthJson;
 use fs2::FileExt;
 use serde_json::Value;
@@ -67,13 +68,13 @@ impl<'a> ActiveAuthCompareWriteService<'a> {
             .read(true)
             .custom_flags(libc::O_NOFOLLOW)
             .open(self.path)
-            .map_err(|_| "Active credential file could not be opened safely".to_string())?;
-        current_file
-            .lock_exclusive()
-            .map_err(|_| "Active credential file could not be locked".to_string())?;
-        let original_metadata = current_file
-            .metadata()
-            .map_err(|_| "Active credential identity could not be read".to_string())?;
+            .map_err(|error| IoFailureCause::describe_auth_open(&error))?;
+        current_file.lock_exclusive().map_err(|error| {
+            IoFailureCause::describe("Active credential file could not be locked", &error)
+        })?;
+        let original_metadata = current_file.metadata().map_err(|error| {
+            IoFailureCause::describe("Active credential identity could not be read", &error)
+        })?;
         if !original_metadata.is_file() {
             return Err("Active credential path is not a regular file".into());
         }
@@ -96,11 +97,18 @@ impl<'a> ActiveAuthCompareWriteService<'a> {
                 .create_new(true)
                 .mode(0o600)
                 .open(&temporary)
-                .map_err(|_| "Temporary credential file could not be created".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe(
+                        "Temporary credential file could not be created",
+                        &error,
+                    )
+                })?;
             staged
                 .write_all(&content)
                 .and_then(|_| staged.sync_all())
-                .map_err(|_| "Temporary credential file could not be saved".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe("Temporary credential file could not be saved", &error)
+                })?;
             before_final_check();
 
             if shared_auth_active()? {
@@ -145,8 +153,9 @@ impl<'a> ActiveAuthCompareWriteService<'a> {
             if shared_auth_active()? {
                 return Err("Shared credentials became active before re-login commit".into());
             }
-            fs::rename(&temporary, self.path)
-                .map_err(|_| "Active credential replacement failed".to_string())
+            fs::rename(&temporary, self.path).map_err(|error| {
+                IoFailureCause::describe("Active credential replacement failed", &error)
+            })
         })();
         if result.is_err() {
             let _ = fs::remove_file(&temporary);
@@ -170,8 +179,9 @@ impl<'a> ActiveAuthCompareWriteService<'a> {
 
 fn read_auth(file: &mut File) -> Result<(AuthJson, Value), String> {
     let mut content = String::new();
-    file.read_to_string(&mut content)
-        .map_err(|_| "Active credential file could not be read".to_string())?;
+    file.read_to_string(&mut content).map_err(|error| {
+        IoFailureCause::describe("Active credential file could not be read", &error)
+    })?;
     let raw: Value = serde_json::from_str(&content)
         .map_err(|_| "Active credential file could not be parsed".to_string())?;
     let auth = serde_json::from_value(raw.clone())

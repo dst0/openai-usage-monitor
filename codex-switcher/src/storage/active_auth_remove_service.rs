@@ -1,3 +1,4 @@
+use super::io_failure_cause::IoFailureCause;
 use super::{acquire_switcher_lock, auth_json_path};
 use crate::models::AuthJson;
 use fs2::FileExt;
@@ -36,26 +37,43 @@ impl ActiveAuthRemoveService {
             .read(true)
             .custom_flags(libc::O_NOFOLLOW)
             .open(&path)
-            .map_err(|_| "Active credential file could not be opened for rollback".to_string())?;
-        file.lock_exclusive()
-            .map_err(|_| "Active credential file could not be locked for rollback".to_string())?;
-        let opened = file
-            .metadata()
-            .map_err(|_| "Active credential identity could not be read for rollback".to_string())?;
+            .map_err(|error| {
+                IoFailureCause::describe(
+                    "Active credential file could not be opened for rollback",
+                    &error,
+                )
+            })?;
+        file.lock_exclusive().map_err(|error| {
+            IoFailureCause::describe(
+                "Active credential file could not be locked for rollback",
+                &error,
+            )
+        })?;
+        let opened = file.metadata().map_err(|error| {
+            IoFailureCause::describe(
+                "Active credential identity could not be read for rollback",
+                &error,
+            )
+        })?;
         if !opened.is_file() || opened.permissions().mode() & 0o777 != 0o600 {
             return Err("Active credential file is not a private regular file".into());
         }
         let mut content = String::new();
-        file.read_to_string(&mut content)
-            .map_err(|_| "Active credential file could not be read for rollback".to_string())?;
+        file.read_to_string(&mut content).map_err(|error| {
+            IoFailureCause::describe(
+                "Active credential file could not be read for rollback",
+                &error,
+            )
+        })?;
         let observed: AuthJson = serde_json::from_str(&content)
             .map_err(|_| "Active credential file could not be parsed for rollback".to_string())?;
         if observed != *expected {
             return Err("Shared credentials changed before first-switch rollback".into());
         }
         before_final_check();
-        let named = fs::symlink_metadata(&path)
-            .map_err(|_| "Active credential identity changed before rollback".to_string())?;
+        let named = fs::symlink_metadata(&path).map_err(|error| {
+            IoFailureCause::describe("Active credential identity changed before rollback", &error)
+        })?;
         if !named.is_file() || named.dev() != opened.dev() || named.ino() != opened.ino() {
             return Err("Active credential identity changed before rollback".into());
         }
@@ -63,14 +81,24 @@ impl ActiveAuthRemoveService {
             .read(true)
             .custom_flags(libc::O_NOFOLLOW)
             .open(&path)
-            .map_err(|_| "Active credential file could not be reopened for rollback".to_string())?;
-        let named_metadata = named_file
-            .metadata()
-            .map_err(|_| "Active credential identity changed before rollback".to_string())?;
+            .map_err(|error| {
+                IoFailureCause::describe(
+                    "Active credential file could not be reopened for rollback",
+                    &error,
+                )
+            })?;
+        let named_metadata = named_file.metadata().map_err(|error| {
+            IoFailureCause::describe("Active credential identity changed before rollback", &error)
+        })?;
         let mut named_content = String::new();
         named_file
             .read_to_string(&mut named_content)
-            .map_err(|_| "Active credential file could not be reread for rollback".to_string())?;
+            .map_err(|error| {
+                IoFailureCause::describe(
+                    "Active credential file could not be reread for rollback",
+                    &error,
+                )
+            })?;
         let named_auth: AuthJson = serde_json::from_str(&named_content)
             .map_err(|_| "Active credential file could not be parsed for rollback".to_string())?;
         if named_metadata.dev() != opened.dev()
@@ -83,16 +111,20 @@ impl ActiveAuthRemoveService {
         if shared_auth_active()? {
             return Err("Shared credentials became active before first-switch rollback".into());
         }
-        let final_named = fs::symlink_metadata(&path)
-            .map_err(|_| "Active credential identity changed before rollback".to_string())?;
+        let final_named = fs::symlink_metadata(&path).map_err(|error| {
+            IoFailureCause::describe("Active credential identity changed before rollback", &error)
+        })?;
         if !final_named.is_file()
             || final_named.dev() != opened.dev()
             || final_named.ino() != opened.ino()
         {
             return Err("Active credential identity changed before rollback".into());
         }
-        fs::remove_file(&path).map_err(|_| {
-            "Active credential file could not be removed after failed first switch".to_string()
+        fs::remove_file(&path).map_err(|error| {
+            IoFailureCause::describe(
+                "Active credential file could not be removed after failed first switch",
+                &error,
+            )
         })?;
         match fs::symlink_metadata(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(()),

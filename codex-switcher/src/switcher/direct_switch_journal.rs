@@ -1,6 +1,7 @@
 use super::account_switch_commit_service::AccountSwitchCommitService;
 use super::is_shared_auth_active_checked;
 use crate::models::{AccountConfig, AccountsFile, AuthJson};
+use crate::storage::io_failure_cause::IoFailureCause;
 use crate::storage::{auth_json_path, codex_home, load_accounts, read_active_auth_json};
 use ring::digest::{digest, SHA256};
 use serde::{Deserialize, Serialize};
@@ -208,7 +209,10 @@ fn read_optional_auth() -> Result<Option<AuthJson>, String> {
     match std::fs::symlink_metadata(auth_json_path()) {
         Ok(_) => read_active_auth_json().map(Some),
         Err(error) if error.kind() == ErrorKind::NotFound => Ok(None),
-        Err(_) => Err("Direct switch auth path could not be inspected".into()),
+        Err(error) => Err(IoFailureCause::describe(
+            "Direct switch auth path could not be inspected",
+            &error,
+        )),
     }
 }
 

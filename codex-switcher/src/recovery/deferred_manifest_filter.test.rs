@@ -7,7 +7,7 @@ use crate::storage::test_codex_home::TestCodexHome;
 fn empty_or_completed_manifest_returns_empty_without_error() {
     let home = TestCodexHome::new("deferred-manifest-empty");
     write_manifest(&[]).unwrap();
-    let loaded = DeferredManifestFilter::prune_and_load_active(&home.path()).unwrap();
+    let loaded = DeferredManifestFilter::prune_and_load_active(home.path()).unwrap();
     assert!(loaded.is_empty());
 }
 
@@ -23,7 +23,7 @@ fn ownerless_target_missing_from_sqlite_is_pruned_from_disk() {
         auth_rotation: None,
     };
     write_manifest(&[stale]).unwrap();
-    let loaded = DeferredManifestFilter::prune_and_load_active(&home.path()).unwrap();
+    let loaded = DeferredManifestFilter::prune_and_load_active(home.path()).unwrap();
     assert!(loaded.is_empty());
     let reloaded = load_manifest().unwrap();
     assert!(reloaded.is_empty());

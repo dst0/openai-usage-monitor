@@ -1,6 +1,7 @@
 use super::manual_reset_attempt::ManualResetAttempt;
 use crate::state_file::{PrivateStateFileWriteService, StateFileOperations, StateFileWriteFailure};
 use crate::storage::codex_home;
+use crate::storage::io_failure_cause::IoFailureCause;
 use std::io::Read;
 use std::os::unix::fs::MetadataExt;
 use std::path::PathBuf;
@@ -26,11 +27,16 @@ impl<'a> ManualResetAttemptStore<'a> {
         let mut file = match self.files.open_for_read(&Self::path()) {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err("Manual reset attempt could not be opened safely".into()),
+            Err(error) => {
+                return Err(IoFailureCause::describe(
+                    "Manual reset attempt could not be opened safely",
+                    &error,
+                ))
+            }
         };
-        let metadata = file
-            .metadata()
-            .map_err(|_| "Manual reset attempt metadata is unavailable".to_string())?;
+        let metadata = file.metadata().map_err(|error| {
+            IoFailureCause::describe("Manual reset attempt metadata is unavailable", &error)
+        })?;
         // SAFETY: geteuid has no inputs and does not access Rust-managed memory.
         let expected_uid = unsafe { libc::geteuid() };
         if !metadata.is_file()
@@ -44,7 +50,9 @@ impl<'a> ManualResetAttemptStore<'a> {
         Read::by_ref(&mut file)
             .take(MAX_JOURNAL_BYTES + 1)
             .read_to_end(&mut content)
-            .map_err(|_| "Manual reset attempt could not be read".to_string())?;
+            .map_err(|error| {
+                IoFailureCause::describe("Manual reset attempt could not be read", &error)
+            })?;
         if content.len() as u64 > MAX_JOURNAL_BYTES {
             return Err("Manual reset attempt is oversized".into());
         }
@@ -81,24 +89,24 @@ impl<'a> ManualResetAttemptStore<'a> {
                 &content,
             )
             .map_err(|failure| {
-                match failure {
-                    StateFileWriteFailure::PrepareDirectory(_) => {
-                        "Manual reset directory could not be prepared"
+                let (stage, error) = match &failure {
+                    StateFileWriteFailure::PrepareDirectory(error) => {
+                        ("Manual reset directory could not be prepared", error)
                     }
-                    StateFileWriteFailure::CreateStaging(_) => {
-                        "Manual reset staging file could not be created"
+                    StateFileWriteFailure::CreateStaging(error) => {
+                        ("Manual reset staging file could not be created", error)
                     }
-                    StateFileWriteFailure::SaveStaging(_) => {
-                        "Manual reset staging file could not be saved"
+                    StateFileWriteFailure::SaveStaging(error) => {
+                        ("Manual reset staging file could not be saved", error)
                     }
-                    StateFileWriteFailure::Replace(_) => {
-                        "Manual reset attempt could not be replaced"
+                    StateFileWriteFailure::Replace(error) => {
+                        ("Manual reset attempt could not be replaced", error)
                     }
-                    StateFileWriteFailure::SyncDirectory(_) => {
-                        "Manual reset attempt directory sync failed"
+                    StateFileWriteFailure::SyncDirectory(error) => {
+                        ("Manual reset attempt directory sync failed", error)
                     }
-                }
-                .to_string()
+                };
+                IoFailureCause::describe(stage, error)
             })
     }
 }

@@ -183,3 +183,28 @@ fn compare_write_stops_when_process_probe_fails_before_rename() {
     assert_eq!(read_auth(&path).tokens, original.tokens);
     cleanup(&path);
 }
+
+/// A vanished `auth.json` and an unsafe one need different operator action,
+/// so the two errors differ. Neither names the path.
+#[test]
+fn compare_write_reports_missing_and_unsafe_auth_distinctly() {
+    let (path, original) = fixture();
+    fs::remove_file(&path).unwrap();
+    let missing =
+        ActiveAuthCompareWriteService::new(&path)
+            .execute(&original, &auth("new-refresh"), || Ok(false));
+    assert_eq!(missing, Err("Active credential file is missing".into()));
+
+    let victim = path.with_file_name("synthetic-victim.json");
+    fs::write(&victim, serde_json::to_vec(&original).unwrap()).unwrap();
+    std::os::unix::fs::symlink(&victim, &path).unwrap();
+    let unsafe_open =
+        ActiveAuthCompareWriteService::new(&path)
+            .execute(&original, &auth("new-refresh"), || Ok(false));
+    assert_eq!(
+        unsafe_open,
+        Err("Active credential file could not be opened safely (ELOOP)".into())
+    );
+    assert_eq!(read_auth(&victim), original);
+    cleanup(&path);
+}
