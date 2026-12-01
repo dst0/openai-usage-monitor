@@ -103,18 +103,19 @@ if [ "$(uname -s)" = Darwin ]; then
         || fail "warm compile did not populate the module cache"
 
     # Control: the raw physical spelling must fail on that cache, or the
-    # checks below prove nothing on this toolchain. Swift 6.4 reports a
+    # checks below prove only that both spellings reach the same cache, not
+    # that the helper avoids a hazard this toolchain has. Swift 6.4 reports a
     # duplicate module; Swift 5.10 (GitHub's retired macos-14 image) reported
     # the recorded module cache path and a missing SwiftShims. Swift 6.1
     # (GitHub's macos-15 image, re-verified 2026-12-02) compiles this probe
     # through the second spelling, so there the control is recorded and the
     # helper checks below still run. Any other toolchain that compiles it
     # fails, so a change is re-verified and documented before it is trusted.
-    toolchain="$(TMPDIR="${COMPILER_TMPDIR}" swiftc --version 2>&1 | /usr/bin/grep -m1 'Apple Swift version' || true)"
-    [ -n "${toolchain}" ] || fail "swiftc --version printed no Apple Swift version line"
+    toolchain="$(TMPDIR="${COMPILER_TMPDIR}" swiftc --version 2>&1 | /usr/bin/grep -m1 'Swift version' || true)"
+    [ -n "${toolchain}" ] || fail "swiftc --version printed no Swift version line"
     if compile_raw "${REAL}/cache" "${TEMP_ROOT}/control" "${TEMP_ROOT}/control.log"; then
         case "${toolchain}" in
-            *"Apple Swift version 6.1."*)
+            *"Apple Swift version 6.1."* | *"Apple Swift version 6.1 "*)
                 echo "control: ${toolchain}: raw reuse through another spelling compiled (known for Swift 6.1); helper checks still run"
                 ;;
             *)
