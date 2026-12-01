@@ -12,7 +12,7 @@
     - **Outcome:** Worked.
     - **Why:** Changes stay visible at once; an unchanged state costs 24 lines a day.
 - **Root cause:** A per-tick diagnostic multiplied by an unthrottled tick rate.
-- **Resolution:** `DaemonAuditLog` (`codex-switcher/src/distribution/daemon_audit_log.rs`) used by `log_active_audit` in `daemon_tick_service.rs`. The change key compares unsanitized values in memory, because the redacted `account_ref` is not a stable comparison key and its quota fields are being fixed separately.
+- **Resolution:** `DaemonAuditLog` (`codex-switcher/src/distribution/daemon_audit_log.rs`) used by `log_active_audit` in `daemon_tick_service.rs`. The change key compares unsanitized values in memory, because the redacted `account_ref` is not a stable comparison key and an unquoted `account_ref=` hides every field after it, so the line now writes `sprint=`, `weekly=`, and `credits=` before `account_ref=`.
 - **Verification:** `daemon_audit_log.test.rs` and `daemon_tick_service.test.rs::loop_audit_line_is_written_on_change_and_one_shot_always` (twenty 3 s ticks write one line; a quota change writes another; one-shot calls always write).
 - **Prevention/follow-up:** Give any new per-tick log line a change or interval gate.
 - **Reusable learning:** Size log lines for the worst tick rate, not the configured one; rotation by size turns log volume into lost history.

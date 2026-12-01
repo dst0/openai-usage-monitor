@@ -257,7 +257,7 @@ fn loop_audit_line_is_written_on_change_and_one_shot_always() {
         std::fs::read_to_string(crate::logger::switcher_log_path())
             .unwrap_or_default()
             .lines()
-            .filter(|line| line.contains("[AUDIT] Active account_ref="))
+            .filter(|line| line.contains("[AUDIT] Active sprint="))
             .count()
     };
     for step in 0..20 {
@@ -275,6 +275,9 @@ fn loop_audit_line_is_written_on_change_and_one_shot_always() {
         start + std::time::Duration::from_secs(61),
     );
     assert_eq!(audit_lines(), 2);
+    // Quota fields precede the unquoted account_ref, so redaction keeps them.
+    let log = std::fs::read_to_string(crate::logger::switcher_log_path()).unwrap();
+    assert!(log.contains("[AUDIT] Active sprint=12.5% weekly="), "{log}");
     super::log_active_audit(&account, None, start);
     super::log_active_audit(&account, None, start);
     assert_eq!(audit_lines(), 4);

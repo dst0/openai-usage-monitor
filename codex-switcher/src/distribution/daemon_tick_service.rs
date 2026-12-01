@@ -126,7 +126,7 @@ fn log_active_audit(
         "INFO",
         "AUDIT",
         &format!(
-            "Active account_ref={} sprint={sprint:.1}% weekly={weekly:.1}% credits={credits}",
+            "Active sprint={sprint:.1}% weekly={weekly:.1}% credits={credits} account_ref={}",
             LogRedactionService::sanitize_field("account_id", &account.id),
         ),
     );

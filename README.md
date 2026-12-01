@@ -712,7 +712,7 @@ Detection runs through a two-phase analysis pipeline before terminating or resta
 | Daemon watchdog wake | checked every `2 s`, never sooner than `30 s` after the previous tick started | Cuts the poll interval short only when a full tick can act on something new: a depleted active account while automatic switching is on and not held, after another process changed the registry or a deferred distribution wants a retry; or a task whose quota error is newer than the last tick. |
 | Daemon quota refresh floor | `30 s` per account | No account gets a second usage request from the daemon within 30 s, whatever woke the tick. |
 | Daemon tick failure log | first cause, then a count every `10 min` | The sanitized cause goes to `switcher.log` and, timestamped, to the daemon's stderr. After `2` identical failures in a row the watchdog stops waking ticks until the cause changes or a tick succeeds. |
-| Active-account audit line | on change, plus a `1 h` heartbeat | Keeps `[AUDIT] Active account_ref=...` from filling the 512 KB log between rotations. |
+| Active-account audit line | on change, plus a `1 h` heartbeat | Keeps `[AUDIT] Active sprint=... account_ref=...` from filling the 512 KB log between rotations. |
 
 An ownerless deferred mount shows a pending banner while ChatGPT opens the task.
 The banner describes verification in progress; it does not promise a restart or
