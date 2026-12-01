@@ -120,9 +120,9 @@ jobs:
 
   # Not a required check. The required Rust job also runs on macOS 15, but
   # tests/install_lock.sh only prints a note and skips its lockf cases where
-  # /usr/bin/lockf is missing. This job fails if lockf's descriptor form, the
-  # path macOS 15 and later take, is absent, so a runner image change cannot
-  # silently drop that coverage. The perl fallback that macOS 13 and 14 take
+  # /usr/bin/lockf is missing. This job fails if /usr/bin/lockf, whose
+  # descriptor form macOS 15 and later use, is absent, so a runner image
+  # change cannot silently drop that coverage. The perl fallback that macOS 13 and 14 take
   # is exercised by the same test with lockf hidden.
   install-lock-macos-15:
     name: 🔐 Installer Lock with lockf (macOS 15)

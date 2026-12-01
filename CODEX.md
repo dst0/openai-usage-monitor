@@ -604,7 +604,8 @@ toolchain and the source. For a second spelling, Swift 6.4 reports
 `module '_DarwinFoundation1' is defined in both ...`; `swift-frontend` then
 crashed with signal 11 on the installer's `codex-ui-resume.swift` and on
 `tests/ScreenContrastTests.swift`, but not on a small `import Darwin` probe.
-Swift 5.10 on GitHub's `macos-14` runner reports
+Swift 5.10 on GitHub's `macos-14` runner (since retired; CI now runs on
+`macos-15`) reported
 `PCH was compiled with module cache path ...` and
 `missing required module 'SwiftShims'` instead, and Swift 6.4 reports the same
 recorded-path mismatch for a copied or moved cache. Fresh caches and same-path
