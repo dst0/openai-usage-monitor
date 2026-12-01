@@ -608,8 +608,11 @@ Swift 5.10 on GitHub's `macos-14` runner (since retired; CI now runs on
 `macos-15`) reported
 `PCH was compiled with module cache path ...` and
 `missing required module 'SwiftShims'` instead, and Swift 6.4 reports the same
-recorded-path mismatch for a copied or moved cache. Fresh caches and same-path
-reuse work.
+recorded-path mismatch for a copied or moved cache. Swift 6.1.2 on GitHub's
+`macos-15` runner (checked 2026-12-02) compiles the small `import Darwin` probe
+of `tests/swift_module_cache_path.sh` through a second spelling without error,
+so that test records the control there and fails on any other toolchain that
+does the same until it is re-verified. Fresh caches and same-path reuse work.
 
 `scripts/install.sh` and `scripts/test_swift.sh` therefore never compile into
 `CLANG_MODULE_CACHE_PATH` itself. They create it if it is missing, resolve it

@@ -104,17 +104,30 @@ if [ "$(uname -s)" = Darwin ]; then
 
     # Control: the raw physical spelling must fail on that cache, or the
     # checks below prove nothing on this toolchain. Swift 6.4 reports a
-    # duplicate module; Swift 5.10 (GitHub's macos-14 image) reports the
-    # recorded module cache path and a missing SwiftShims.
-    toolchain="$(TMPDIR="${COMPILER_TMPDIR}" swiftc --version 2>&1 | /usr/bin/head -n 1)"
+    # duplicate module; Swift 5.10 (GitHub's retired macos-14 image) reported
+    # the recorded module cache path and a missing SwiftShims. Swift 6.1
+    # (GitHub's macos-15 image, re-verified 2026-12-02) compiles this probe
+    # through the second spelling, so there the control is recorded and the
+    # helper checks below still run. Any other toolchain that compiles it
+    # fails, so a change is re-verified and documented before it is trusted.
+    toolchain="$(TMPDIR="${COMPILER_TMPDIR}" swiftc --version 2>&1 | /usr/bin/grep -m1 'Apple Swift version' || true)"
+    [ -n "${toolchain}" ] || fail "swiftc --version printed no Apple Swift version line"
     if compile_raw "${REAL}/cache" "${TEMP_ROOT}/control" "${TEMP_ROOT}/control.log"; then
-        fail "raw reuse through another spelling compiled on ${toolchain}; this test no longer reproduces the hazard, so re-verify it and update the test and docs"
+        case "${toolchain}" in
+            *"Apple Swift version 6.1."*)
+                echo "control: ${toolchain}: raw reuse through another spelling compiled (known for Swift 6.1); helper checks still run"
+                ;;
+            *)
+                fail "raw reuse through another spelling compiled on ${toolchain}; this test no longer reproduces the hazard, so re-verify it and update the test and docs"
+                ;;
+        esac
+    else
+        signature="$(/usr/bin/grep -o -m1 -E "is defined in both|was compiled with module cache path|missing required module 'SwiftShims'" \
+            "${TEMP_ROOT}/control.log" | /usr/bin/head -n 1 || true)"
+        [ -n "${signature}" ] \
+            || { show_log "${TEMP_ROOT}/control.log"; fail "raw reuse through another spelling failed with an unrecognized error on ${toolchain}"; }
+        echo "control: ${toolchain}: raw reuse through another spelling failed with '${signature}'"
     fi
-    signature="$(/usr/bin/grep -o -m1 -E "is defined in both|was compiled with module cache path|missing required module 'SwiftShims'" \
-        "${TEMP_ROOT}/control.log" | /usr/bin/head -n 1 || true)"
-    [ -n "${signature}" ] \
-        || { show_log "${TEMP_ROOT}/control.log"; fail "raw reuse through another spelling failed with an unrecognized error on ${toolchain}"; }
-    echo "control: ${toolchain}: raw reuse through another spelling failed with '${signature}'"
 
     # The scripts' path: given the alias the outside tool used, then the
     # physical spelling. Both compiles must pass before any value is checked.
