@@ -709,6 +709,10 @@ Detection runs through a two-phase analysis pipeline before terminating or resta
 | Desktop stabilization | `3 s` | Requires the same singleton main PID throughout; verifies the visible window only when one was captured before restart. |
 | Banner minimum visibility | `5 s` | Keeps the semi-transparent recovery banner visible when an eligible window was captured, including the zero-target window-only panel. |
 | Automatic distribution backoff | after `2` identical pre-signal failures: `5 min`, doubling to at most `30 min` | Daemon only, in memory. Holds back the same automatic plan (cause and accounts) after it failed the same way before Desktop was signalled, so a doomed switch does not repeat its thread scan every tick. Manual switches ignore it. |
+| Daemon watchdog wake | checked every `2 s`, never sooner than `30 s` after the previous tick started | Cuts the poll interval short only when a full tick can act on something new: a depleted active account while automatic switching is on and not held, after another process changed the registry or a deferred distribution wants a retry; or a task whose quota error is newer than the last tick. |
+| Daemon quota refresh floor | `30 s` per account | No account gets a second usage request from the daemon within 30 s, whatever woke the tick. |
+| Daemon tick failure log | first cause, then a count every `10 min` | The sanitized cause goes to `switcher.log` and, timestamped, to the daemon's stderr. After `2` identical failures in a row the watchdog stops waking ticks until the cause changes or a tick succeeds. |
+| Active-account audit line | on change, plus a `1 h` heartbeat | Keeps `[AUDIT] Active account_ref=...` from filling the 512 KB log between rotations. |
 
 An ownerless deferred mount shows a pending banner while ChatGPT opens the task.
 The banner describes verification in progress; it does not promise a restart or
@@ -718,11 +722,14 @@ and after window restoration, immediately before recovery IPC. A confirmed
 account-switch auth error is eligible for this mount only while its saved
 rollout interval and queue snapshot remain current.
 
-While that hold is active, the daemon's two-second depleted-account watchdog
-does not wake another full tick. An enabled weekly auto-reset can still wake a
-full tick for a recent blocked task, at most once every 30 seconds. The
-configured polling interval and auth-file-change wakeup still apply, and
-deferred task recovery continues its lightweight polling.
+While that hold is active, the daemon's watchdog does not wake another full
+tick for a depleted account. An enabled weekly auto-reset can still wake one
+for a task whose quota error is newer than the last tick. No watchdog wake
+starts a tick sooner than 30 seconds after the previous one started. With
+automatic switching off, a depleted active account never shortens the
+configured polling interval: nothing could act on it. The configured polling
+interval and auth-file-change wakeup still apply, and deferred task recovery
+continues its lightweight polling.
 
 The tail reader checks the byte before its seek point. It discards a partial
 first record before strict UTF-8 decoding, retains a full record at an exact
