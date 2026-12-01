@@ -1,7 +1,6 @@
+use super::daemon_loop_pacer::DaemonLoopPacer;
 use super::daemon_tick_context::DaemonTickContext;
-use super::daemon_tick_failure_reporter::DaemonTickFailureReporter;
 use super::daemon_tick_service::DaemonTickService;
-use super::daemon_watchdog::DaemonWatchdog;
 use super::log_permissions_service::LogPermissionsService;
 use super::log_redaction_service::LogRedactionService;
 use crate::storage::{daemon_lock_path, load_accounts};
@@ -14,38 +13,11 @@ use std::time::{Duration, Instant};
 pub struct DaemonLoopService;
 
 impl DaemonLoopService {
-    /// Asks the watchdog whether to cut the poll interval short; reads the
-    /// registry only once the minimum interval since the last tick passed.
-    fn watchdog_wake_reason(
-        watchdog: &DaemonWatchdog,
-        context: &DaemonTickContext,
-        failures: &DaemonTickFailureReporter,
-        now: Instant,
-    ) -> Option<&'static str> {
-        if !watchdog.floor_elapsed(now) || failures.holds_watchdog() {
-            return None;
-        }
-        let accounts_file = load_accounts().ok()?;
-        watchdog.wake_reason(
-            &accounts_file,
-            context.backoff.has_active_hold(now),
-            failures.holds_watchdog(),
-            now,
-            Utc::now().timestamp(),
-            |window| !crate::switcher::detect_quota_blocked_user_threads_since(window).is_empty(),
-        )
-    }
-
-    /// Writes collapsed tick-failure lines to the switcher log and, with a
-    /// timestamp, to the daemon's stderr.
-    fn report_tick_result(
-        failures: &mut DaemonTickFailureReporter,
-        error: Option<&str>,
-        now: Instant,
-    ) {
-        for line in failures.observe(error, now) {
-            let level = if error.is_some() { "ERROR" } else { "INFO" };
-            crate::logger::log(level, "DAEMON", &line);
+    /// Writes tick-failure lines to the switcher log and, with a timestamp,
+    /// to the daemon's stderr.
+    fn log_tick_lines(lines: Vec<String>, failed: bool) {
+        for line in lines {
+            crate::logger::log(if failed { "ERROR" } else { "INFO" }, "DAEMON", &line);
             LogRedactionService::eprint_background(&format!("{} {line}", Utc::now().to_rfc3339()));
         }
     }
@@ -90,8 +62,7 @@ impl DaemonLoopService {
 
         let mut deferred_recovery = crate::recovery::DeferredRecoveryService::new();
         let mut context = DaemonTickContext::default();
-        let mut failures = DaemonTickFailureReporter::default();
-        let mut watchdog = DaemonWatchdog::new(Instant::now(), Utc::now().timestamp());
+        let mut pacer = DaemonLoopPacer::new(Instant::now(), Utc::now().timestamp());
 
         loop {
             let _ = crate::logger::rotate_all_logs(
@@ -99,17 +70,16 @@ impl DaemonLoopService {
                 crate::logger::DEFAULT_MAX_ARCHIVES,
             );
             let tick_started = Instant::now();
-            watchdog.tick_started(tick_started, Utc::now().timestamp());
+            pacer.tick_started(tick_started, Utc::now().timestamp());
             let result = DaemonTickService::run_in_loop(&mut context, tick_started);
-            Self::report_tick_result(
-                &mut failures,
-                result.as_ref().err().map(String::as_str),
+            let lines = pacer.tick_finished(
+                &context,
+                &result,
+                tick_started,
+                load_accounts().ok().as_ref(),
                 Instant::now(),
             );
-            watchdog.tick_finished(
-                load_accounts().ok().as_ref(),
-                result.is_ok_and(|report| report.retry_requested),
-            );
+            Self::log_tick_lines(lines, result.is_err());
             deferred_recovery.poll();
 
             let last_auth_mtime = auth_mtime();
@@ -130,9 +100,14 @@ impl DaemonLoopService {
                 if !watchdog_ticks.is_multiple_of(2) {
                     continue;
                 }
-                if let Some(reason) =
-                    Self::watchdog_wake_reason(&watchdog, &context, &failures, Instant::now())
-                {
+                if let Some(reason) = pacer.wake_reason(
+                    &context,
+                    Instant::now(),
+                    || load_accounts().ok(),
+                    |since| {
+                        !crate::switcher::detect_quota_blocked_user_threads_after(since).is_empty()
+                    },
+                ) {
                     crate::logger::log("INFO", "WATCHDOG", &format!("Immediate tick: {reason}"));
                     break;
                 }
@@ -146,7 +121,3 @@ fn auth_mtime() -> Option<std::time::SystemTime> {
         .and_then(|metadata| metadata.modified())
         .ok()
 }
-
-#[cfg(test)]
-#[path = "daemon_loop_service.test.rs"]
-mod tests;

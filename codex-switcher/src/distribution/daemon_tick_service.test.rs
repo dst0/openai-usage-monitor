@@ -130,7 +130,7 @@ fn quota_merge_cannot_replay_stale_active_tokens_over_desktop_refresh() {
     latest_registry.accounts[1].tokens.access_token = "reserve-after-switch".into();
     latest_registry.accounts[1].tokens.refresh_token = Some("reserve-latest-refresh".into());
 
-    DaemonQuotaCacheService::merge(&stale_poll, &mut latest_registry);
+    DaemonQuotaCacheService::merge(&stale_poll, &mut latest_registry, |_| true);
 
     assert_eq!(latest_registry.accounts[0].last_primary_percentage, 17.0);
     assert_eq!(
@@ -193,7 +193,8 @@ fn quota_save_cannot_overwrite_relogin_between_read_and_commit() {
     let mut relogged = stale_poll.clone();
     relogged.accounts[0].tokens.access_token = "new-browser-access".into();
     relogged.accounts[0].tokens.refresh_token = Some("new-browser-refresh".into());
-    let result = DaemonQuotaCacheService::persist_with_hook(&stale_poll, || {
+    let refreshed = ["active".to_string()].into_iter().collect();
+    let result = DaemonQuotaCacheService::persist_with_hook(&mut stale_poll, &refreshed, || {
         crate::storage::save_accounts(&relogged)
     });
     let final_registry = crate::storage::load_accounts().unwrap();
@@ -278,7 +279,23 @@ fn loop_audit_line_is_written_on_change_and_one_shot_always() {
     // Quota fields precede the unquoted account_ref, so redaction keeps them.
     let log = std::fs::read_to_string(crate::logger::switcher_log_path()).unwrap();
     assert!(log.contains("[AUDIT] Active sprint=12.5% weekly="), "{log}");
+    for (step, change) in [
+        |account: &mut crate::models::AccountConfig| account.last_weekly_percentage = Some(1.0),
+        |account: &mut crate::models::AccountConfig| account.last_credits = Some(9),
+        |account: &mut crate::models::AccountConfig| account.id = "other".into(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        change(&mut account);
+        super::log_active_audit(
+            &account,
+            Some(&mut audit),
+            start + std::time::Duration::from_secs(62 + step as u64),
+        );
+        assert_eq!(audit_lines(), 3 + step, "change {step} must be audited");
+    }
     super::log_active_audit(&account, None, start);
     super::log_active_audit(&account, None, start);
-    assert_eq!(audit_lines(), 4);
+    assert_eq!(audit_lines(), 7);
 }

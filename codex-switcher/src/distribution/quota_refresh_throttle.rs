@@ -25,6 +25,11 @@ impl QuotaRefreshThrottle {
         due
     }
 
+    /// True when `account_id` was admitted at exactly `at` (this tick).
+    pub fn refreshed_at(&self, account_id: &str, at: Instant) -> bool {
+        self.last_attempt.get(account_id) == Some(&at)
+    }
+
     /// Drops accounts no longer configured so the map stays bounded.
     pub fn retain_accounts<'a>(&mut self, ids: impl Iterator<Item = &'a str>) {
         let keep: std::collections::HashSet<&str> = ids.collect();

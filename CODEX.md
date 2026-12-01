@@ -37,10 +37,12 @@ disabled. It never starts a tick sooner than 30 seconds after the previous one
 started. A depleted active account wakes a tick only while switching is on and
 unheld, and only after another process changed the registry or the last
 tick's distribution was deferred. Weekly auto-reset keeps a blocked-task probe
-limited to quota errors newer than the last tick. The daemon sends each
-account at most one usage request per 30 seconds, logs a repeating tick
-failure's sanitized cause once with a 10-minute count, and holds the watchdog
-after two identical failures.
+limited to quota errors newer than the last tick that refreshed the active
+account. The daemon sends each
+account at most one usage request per 30 seconds, saves only the quota it
+refreshed, logs a repeating tick failure's sanitized cause once with a
+10-minute count, and stops depleted-account wakes after two identical
+failures.
 For quota recovery, `state_5.sqlite` `updated_at` orders the 30 candidate
 threads; the four-hour eligibility age comes from the latest quota-error
 `task_complete` rollout event, not the SQLite metadata timestamp.

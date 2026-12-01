@@ -19,3 +19,7 @@ impl DaemonTickReport {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "daemon_tick_report.test.rs"]
+mod tests;

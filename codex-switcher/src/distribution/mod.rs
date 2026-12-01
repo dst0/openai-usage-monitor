@@ -8,6 +8,7 @@ mod cli_auth_file_identity_service;
 mod copy_deeplink_keymap_service;
 pub mod daemon_account_sync_service;
 mod daemon_audit_log;
+mod daemon_loop_pacer;
 pub mod daemon_loop_service;
 mod daemon_quota_cache_service;
 mod daemon_status_file_builder;

@@ -60,7 +60,7 @@ impl DaemonTickService {
             .clone()
             .unwrap_or_else(|| accounts_file.accounts[0].id.clone());
         accounts_file.active_account_id = Some(current_active_id.clone());
-        DaemonQuotaCacheService::refresh(
+        let refreshed = DaemonQuotaCacheService::refresh(
             &mut accounts_file,
             context
                 .as_deref_mut()
@@ -69,7 +69,8 @@ impl DaemonTickService {
         );
         DaemonAccountSyncService::cross_pollinate_organization_names(&mut accounts_file.accounts);
 
-        let fresh = DaemonQuotaCacheService::persist_with_hook(&accounts_file, || Ok(()))?;
+        let fresh =
+            DaemonQuotaCacheService::persist_with_hook(&mut accounts_file, &refreshed, || Ok(()))?;
         accounts_file.settings = fresh.settings;
 
         let registry_active = accounts_file

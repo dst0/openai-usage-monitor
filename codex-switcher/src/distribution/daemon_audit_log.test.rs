@@ -31,3 +31,21 @@ fn a_change_is_written_immediately_and_restarts_the_heartbeat() {
         start + AUDIT_HEARTBEAT_INTERVAL + Duration::from_secs(6)
     ));
 }
+
+#[test]
+fn every_audited_field_counts_as_a_change() {
+    let start = Instant::now();
+    for changed in [
+        "b|44.0|44.0|3",
+        "a|43.9|44.0|3",
+        "a|44.0|43.0|3",
+        "a|44.0|44.0|2",
+    ] {
+        let mut audit = DaemonAuditLog::default();
+        audit.should_write("a|44.0|44.0|3".into(), start);
+        assert!(
+            audit.should_write(changed.into(), start + Duration::from_secs(3)),
+            "{changed}"
+        );
+    }
+}

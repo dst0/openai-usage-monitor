@@ -1,3 +1,4 @@
+use super::quota_refresh_throttle::MIN_QUOTA_REFRESH_INTERVAL;
 use crate::models::AccountsFile;
 use std::time::{Duration, Instant};
 
@@ -6,20 +7,25 @@ use std::time::{Duration, Instant};
 /// and rewrites `accounts.json` and the status file.
 pub const MIN_WATCHDOG_TICK_INTERVAL: Duration = Duration::from_secs(30);
 
+// A watchdog-woken tick must be able to refresh the account that woke it.
+const _: () = assert!(MIN_WATCHDOG_TICK_INTERVAL.as_secs() >= MIN_QUOTA_REFRESH_INTERVAL.as_secs());
+
 /// Decides when the daemon may cut its configured poll interval short.
 ///
 /// A wake is useful only when the full tick could act on something it has
 /// not already seen. The tick itself refreshes quota and runs the weekly
 /// reset and distribution checks, so the registry it leaves behind has been
 /// acted on. A depleted active account therefore wakes the loop only when
-/// automatic switching can act (enabled, not held) and either another process
-/// changed the registry since the tick or the tick asked for a retry (a
-/// deferred distribution). A quota-blocked task wakes it only when its quota
-/// error is newer than the start of the last tick, because that is the only
-/// new evidence the weekly reset or switch decision can use.
+/// automatic switching can act (enabled, not held, no repeating tick failure)
+/// and either another process changed the registry since the tick or the
+/// tick asked for a retry (a deferred distribution). A quota-blocked task
+/// wakes it only when its quota error is newer than the start of the last
+/// tick that refreshed the active account's quota, because only such a tick
+/// has seen it.
 pub struct DaemonWatchdog {
     last_tick_started: Instant,
-    last_tick_started_unix: i64,
+    pending_probe_since: i64,
+    probe_since: i64,
     fingerprint_after_tick: Option<String>,
     retry_requested: bool,
 }
@@ -28,7 +34,8 @@ impl DaemonWatchdog {
     pub fn new(now: Instant, now_unix: i64) -> Self {
         Self {
             last_tick_started: now,
-            last_tick_started_unix: now_unix,
+            pending_probe_since: now_unix,
+            probe_since: now_unix,
             fingerprint_after_tick: None,
             retry_requested: false,
         }
@@ -36,14 +43,24 @@ impl DaemonWatchdog {
 
     pub fn tick_started(&mut self, now: Instant, now_unix: i64) {
         self.last_tick_started = now;
-        self.last_tick_started_unix = now_unix;
+        self.pending_probe_since = now_unix;
     }
 
-    /// Records the registry the tick left behind (`None` if unreadable) and
-    /// whether the tick wants a prompt retry.
-    pub fn tick_finished(&mut self, registry: Option<&AccountsFile>, retry_requested: bool) {
+    /// Records the registry the tick left behind (`None` if unreadable),
+    /// whether the tick wants a prompt retry, and whether it refreshed the
+    /// active account. A throttled tick saw only cached quota, so a task
+    /// blocked before it started is still news.
+    pub fn tick_finished(
+        &mut self,
+        registry: Option<&AccountsFile>,
+        retry_requested: bool,
+        active_refreshed: bool,
+    ) {
         self.fingerprint_after_tick = registry.map(registry_fingerprint);
         self.retry_requested = retry_requested;
+        if active_refreshed {
+            self.probe_since = self.pending_probe_since;
+        }
     }
 
     /// Cheap check that needs no registry read.
@@ -52,18 +69,17 @@ impl DaemonWatchdog {
     }
 
     /// Returns the wake reason, or `None` to keep sleeping. `blocked_since`
-    /// receives the probe window in seconds (quota errors newer than the
-    /// last tick's start) and runs only when its answer can matter.
+    /// receives the unix second from which quota errors are new and runs only
+    /// when its answer can matter.
     pub fn wake_reason(
         &self,
         registry: &AccountsFile,
         distribution_held: bool,
         tick_failure_held: bool,
         now: Instant,
-        now_unix: i64,
         blocked_since: impl FnOnce(i64) -> bool,
     ) -> Option<&'static str> {
-        if !self.floor_elapsed(now) || tick_failure_held {
+        if !self.floor_elapsed(now) {
             return None;
         }
         let settings = &registry.settings;
@@ -72,6 +88,7 @@ impl DaemonWatchdog {
             return None;
         }
         if switch_live
+            && !tick_failure_held
             && active_depleted(registry)
             && (self.retry_requested
                 || self.fingerprint_after_tick.as_deref()
@@ -79,16 +96,21 @@ impl DaemonWatchdog {
         {
             return Some("depleted active account with unseen registry change or pending retry");
         }
-        let window = now_unix.saturating_sub(self.last_tick_started_unix).max(1);
-        blocked_since(window).then_some("task blocked by quota since the last tick")
+        blocked_since(self.probe_since).then_some("task blocked by quota since the last tick")
     }
 }
 
-fn active_depleted(registry: &AccountsFile) -> bool {
-    let active_id = registry
+/// The account the daemon tick treats as active: the saved pointer, else the
+/// first configured account.
+pub(super) fn tick_active_id(registry: &AccountsFile) -> Option<&str> {
+    registry
         .active_account_id
         .as_deref()
-        .or_else(|| registry.accounts.first().map(|account| account.id.as_str()));
+        .or_else(|| registry.accounts.first().map(|account| account.id.as_str()))
+}
+
+fn active_depleted(registry: &AccountsFile) -> bool {
+    let active_id = tick_active_id(registry);
     registry
         .accounts
         .iter()
@@ -117,8 +139,10 @@ pub(super) fn registry_fingerprint(registry: &AccountsFile) -> String {
     ];
     for account in &registry.accounts {
         parts.push(format!(
-            "{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}",
+            "{}|{}|{}|{}|{}|{}|{:?}|{:?}|{:?}|{:?}|{:?}",
             account.id,
+            account.email,
+            account.plan_type,
             account.enabled,
             account.needs_relogin(),
             account.last_primary_percentage.to_bits(),
