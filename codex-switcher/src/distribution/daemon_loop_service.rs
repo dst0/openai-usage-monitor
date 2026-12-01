@@ -1,77 +1,53 @@
-use super::automatic_distribution_backoff::AutomaticDistributionBackoff;
+use super::daemon_tick_context::DaemonTickContext;
+use super::daemon_tick_failure_reporter::DaemonTickFailureReporter;
 use super::daemon_tick_service::DaemonTickService;
+use super::daemon_watchdog::DaemonWatchdog;
 use super::log_permissions_service::LogPermissionsService;
 use super::log_redaction_service::LogRedactionService;
-use crate::models::AccountsFile;
 use crate::storage::{daemon_lock_path, load_accounts};
+use chrono::Utc;
 use fs2::FileExt;
 use std::fs::OpenOptions;
-use std::sync::Arc;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
 pub struct DaemonLoopService;
 
-const HELD_RESET_WATCHDOG_INTERVAL: Duration = Duration::from_secs(30);
-
 impl DaemonLoopService {
-    pub fn watchdog_needs_immediate_check(
-        backoff: &AutomaticDistributionBackoff,
-        last_full_tick: Instant,
-    ) -> bool {
-        let now = Instant::now();
-        if backoff.has_active_hold(now)
-            && now.saturating_duration_since(last_full_tick) < HELD_RESET_WATCHDOG_INTERVAL
-        {
-            return false;
+    /// Asks the watchdog whether to cut the poll interval short; reads the
+    /// registry only once the minimum interval since the last tick passed.
+    fn watchdog_wake_reason(
+        watchdog: &DaemonWatchdog,
+        context: &DaemonTickContext,
+        failures: &DaemonTickFailureReporter,
+        now: Instant,
+    ) -> Option<&'static str> {
+        if !watchdog.floor_elapsed(now) || failures.holds_watchdog() {
+            return None;
         }
-        let Ok(accounts_file) = load_accounts() else {
-            return false;
-        };
-        Self::watchdog_needs_immediate_check_with(
+        let accounts_file = load_accounts().ok()?;
+        watchdog.wake_reason(
             &accounts_file,
-            backoff,
+            context.backoff.has_active_hold(now),
+            failures.holds_watchdog(),
             now,
-            last_full_tick,
-            || !crate::switcher::detect_quota_blocked_user_threads_since(30).is_empty(),
+            Utc::now().timestamp(),
+            |window| !crate::switcher::detect_quota_blocked_user_threads_since(window).is_empty(),
         )
     }
 
-    fn watchdog_needs_immediate_check_with(
-        accounts_file: &AccountsFile,
-        backoff: &AutomaticDistributionBackoff,
+    /// Writes collapsed tick-failure lines to the switcher log and, with a
+    /// timestamp, to the daemon's stderr.
+    fn report_tick_result(
+        failures: &mut DaemonTickFailureReporter,
+        error: Option<&str>,
         now: Instant,
-        last_full_tick: Instant,
-        recent_quota_blocked: impl FnOnce() -> bool,
-    ) -> bool {
-        let settings = &accounts_file.settings;
-        if backoff.has_active_hold(now) {
-            // Weekly reset is independent of switching. Keep its blocked-task
-            // probe, but bound the full quota-refresh tick to once per 30s.
-            return settings.auto_reset_weekly_enabled
-                && now.saturating_duration_since(last_full_tick) >= HELD_RESET_WATCHDOG_INTERVAL
-                && recent_quota_blocked();
+    ) {
+        for line in failures.observe(error, now) {
+            let level = if error.is_some() { "ERROR" } else { "INFO" };
+            crate::logger::log(level, "DAEMON", &line);
+            LogRedactionService::eprint_background(&format!("{} {line}", Utc::now().to_rfc3339()));
         }
-        if !settings.auto_switch_enabled && !settings.auto_reset_weekly_enabled {
-            return false;
-        }
-        let active = accounts_file
-            .active_account_id
-            .as_ref()
-            .and_then(|active_id| {
-                accounts_file
-                    .accounts
-                    .iter()
-                    .find(|account| account.id == *active_id)
-            });
-        if active.is_some_and(|account| {
-            crate::strategy::is_account_depleted(account, settings.switch_threshold_percent)
-        }) {
-            return true;
-        }
-        // Weekly reset is independent of account switching and retains the
-        // existing rapid blocked-task probe when enabled on its own.
-        recent_quota_blocked()
     }
 
     pub fn run() {
@@ -113,17 +89,27 @@ impl DaemonLoopService {
         }
 
         let mut deferred_recovery = crate::recovery::DeferredRecoveryService::new();
-        let automatic_backoff = Arc::new(AutomaticDistributionBackoff::default());
+        let mut context = DaemonTickContext::default();
+        let mut failures = DaemonTickFailureReporter::default();
+        let mut watchdog = DaemonWatchdog::new(Instant::now(), Utc::now().timestamp());
 
         loop {
             let _ = crate::logger::rotate_all_logs(
                 crate::logger::DEFAULT_MAX_LOG_SIZE,
                 crate::logger::DEFAULT_MAX_ARCHIVES,
             );
-            if let Err(error) = DaemonTickService::run(true, Some(&automatic_backoff)) {
-                LogRedactionService::eprint_background(&format!("Error in daemon tick: {error}"));
-                crate::logger::log("ERROR", "DAEMON", "Daemon tick failed");
-            }
+            let tick_started = Instant::now();
+            watchdog.tick_started(tick_started, Utc::now().timestamp());
+            let result = DaemonTickService::run_in_loop(&mut context, tick_started);
+            Self::report_tick_result(
+                &mut failures,
+                result.as_ref().err().map(String::as_str),
+                Instant::now(),
+            );
+            watchdog.tick_finished(
+                load_accounts().ok().as_ref(),
+                result.is_ok_and(|report| report.retry_requested),
+            );
             deferred_recovery.poll();
 
             let last_auth_mtime = auth_mtime();
@@ -141,14 +127,13 @@ impl DaemonLoopService {
                 if current_auth_mtime != last_auth_mtime && current_auth_mtime.is_some() {
                     break;
                 }
-                if watchdog_ticks.is_multiple_of(2)
-                    && Self::watchdog_needs_immediate_check(&automatic_backoff, sleep_start)
+                if !watchdog_ticks.is_multiple_of(2) {
+                    continue;
+                }
+                if let Some(reason) =
+                    Self::watchdog_wake_reason(&watchdog, &context, &failures, Instant::now())
                 {
-                    crate::logger::log(
-                        "INFO",
-                        "WATCHDOG",
-                        "Immediate quota exhaustion or blocked thread detected",
-                    );
+                    crate::logger::log("INFO", "WATCHDOG", &format!("Immediate tick: {reason}"));
                     break;
                 }
             }
