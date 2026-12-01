@@ -1,0 +1,22 @@
+# 2026-12-02 — An `account_ref` written first hid every later log field
+
+- **Status:** Partial
+- **Task/context:** Reading the Monitor's own logs (`~/.codex/log/switcher.log`, 2026-11-12 to 2026-12-02) to diagnose switching and storage failures.
+- **Unexpected observation or failure:** The daemon's AUDIT line is formatted as `Active account_ref={} sprint={:.1}% weekly={:.1}% credits={}`, but every logged line read only `[AUDIT] Active account_ref=acct_<hex>`; none contained `sprint=`. The switch lines `Successfully switched account_ref={} email_ref={} [recovery_error={:?}]` and `Switched account_ref={} email_ref={} but recovery had error: {}` lost their email reference and the recovery error the same way.
+- **Evidence:** 813 AUDIT lines in the current log, zero with quota fields. A redaction test showed the logged `acct_` value is not the account's own reference either: the redactor hashes the whole tail (`acct_… sprint=41.0% …`) into a new `acct_` value, so the reference changed whenever quota changed and could not be correlated.
+- **Approaches tried:**
+  - **Attempt:** End an unquoted account value at whitespace when it already is an exact opaque reference (`acct_` plus 16 hex digits), as the parser already does for thread and turn UUIDs.
+    - **Outcome:** Rejected
+    - **Why:** It loosens a fail-closed boundary in the redactor for every caller to fix log lines the Monitor controls; the coordinator asked to prefer call-site changes.
+  - **Attempt:** Quote the reference (`account_ref="acct_…"`).
+    - **Outcome:** Did not work
+    - **Why:** After a quoted sensitive value the redactor releases only a complete structural suffix (`, key=value` members of plain characters); ` sprint=41.0%` is not one, so the tail is still hidden.
+  - **Attempt:** Write `account_ref` last, after every field an operator needs.
+    - **Outcome:** Worked
+    - **Why:** Text before the first sensitive key is left to token-level redaction, which still redacts credentials, emails, paths, and keyed secrets inside it.
+- **Root cause:** The structured parser treats an unquoted sensitive value as running to the end of the line (the multiword fail-closed rule), and the call sites put that value first.
+- **Resolution:** `src/switcher/account_switch_log_line.rs` builds the switch lines with `account_ref` last. The AUDIT line lives in `daemon_tick_service.rs`, owned by a parallel change; it needs `Active sprint={:.1}% weekly={:.1}% credits={} account_ref={}`.
+- **Verification:** `account_switch_log_line.test.rs` and `fields_after_an_unquoted_account_ref_are_hidden_and_fields_before_it_survive` pass every line through `LogRedactionService::sanitize_text`; they failed before the change.
+- **Prevention/follow-up:** AGENTS.md now states the ordering rule. Status stays `Partial` until the AUDIT format string is reordered.
+- **Reusable learning:** A field after an unquoted sensitive value never reaches the log; put such values last and test the real line through `sanitize_text`, not through `format!`.
+- **References:** `codex-switcher/src/distribution/log_redaction_structured_parser.rs` (`parse_value`), `codex-switcher/src/switcher/account_switch_log_line.test.rs`.
