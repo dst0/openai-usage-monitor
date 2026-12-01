@@ -22,7 +22,7 @@ concurrency:
 jobs:
   build:
     name: Build
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     steps:
       - name: Checkout
@@ -32,7 +32,7 @@ jobs:
       - run: cargo test --locked
   lint:
     name: Lint
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 5
     steps:
       - name: Clippy
@@ -265,7 +265,7 @@ fn four_space_indentation_and_reusable_jobs_parse() {
             .collect::<Vec<_>>(),
         ["build", "lint"]
     );
-    let reusable = with("    runs-on: macos-14\n    timeout-minutes: 5\n    steps:\n      - name: Clippy\n        run: cargo clippy --locked\n", &format!("    uses: org/repo/.github/workflows/lint.yml@{SHA} # v1.0.0\n"));
+    let reusable = with("    runs-on: macos-15\n    timeout-minutes: 5\n    steps:\n      - name: Clippy\n        run: cargo clippy --locked\n", &format!("    uses: org/repo/.github/workflows/lint.yml@{SHA} # v1.0.0\n"));
     assert_eq!(timeout_violations(&reusable), Vec::<String>::new());
 }
 
@@ -393,7 +393,7 @@ fn required_checks_must_always_report() {
         (
             with(
                 "    timeout-minutes: 30\n",
-                "    timeout-minutes: 30\n    strategy:\n      matrix:\n        os: [macos-14]\n",
+                "    timeout-minutes: 30\n    strategy:\n      matrix:\n        os: [macos-15]\n",
             ),
             "`strategy`",
         ),
