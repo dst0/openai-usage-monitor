@@ -347,7 +347,7 @@ restart before credentials change. This holds when
 `preserve_window_bounds_on_restart=false`; that setting controls geometry only.
 
 Desktop gives Monitor no window-to-task interface. Inspection of ChatGPT
-26.924.22138 and 26.928.31416 (read-only, from their bundles) shows that it persists
+26.924.22138, 26.928.31416, and 26.1120.50957 (read-only, from their bundles) shows that it persists
 only one `electron-main-window-bounds` record, relaunches one primary window
 without a task, sends a `codex://threads/<id>` link to its most recently
 focused primary window (focus events update that choice), and opens a
@@ -430,7 +430,7 @@ any visible change they require the account's `~/.codex` as the Codex home
 (resolved from the user database, not `$HOME`), hold the switch/recovery
 operation lock for the whole run, and refuse a keymap entry that names
 `copyDeeplink` or binds the L key, more than one ChatGPT process, a build
-other than 26.924.22138 (11645) or a bundle changed since launch, a macOS
+other than 26.924.22138 (11645), 26.928.31416 (12553), or 26.1120.50957 (30866), or a bundle changed since launch, a macOS
 App Shortcut on Cmd+Opt+L, a keyboard layout on which that key does not type
 `l` with Command held, missing Accessibility or event-posting access,
 pasteboard access set to deny, and minimized windows. ChatGPT 26.924.22138
@@ -545,6 +545,11 @@ deep-link handler first reads the requested thread and may stop without
 navigation when that read returns no thread. The revised window-opening path
 has passed scripted tests, but no installed multiwindow rehearsal or cold-task
 recovery has passed. URL acceptance is not owner or recovery proof.
+The app installed on 2026-12-02 was 26.1120.50957 (build 30866); the same static
+checks (Copy deeplink binding, `keybindings.json` shape, most-recently-active
+primary-window routing, File > New Window under `multiWindow`) matched. Its
+cold-task thread-read behavior was not re-inspected, and no live rehearsal has
+passed on it.
 
 The Menu Bar's APP quota comes from `desktop-app-session.json` only when its
 saved account is bound to the exact live ChatGPT PID and process birth time.
