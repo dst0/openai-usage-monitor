@@ -4,7 +4,7 @@ use crate::fixtures::{compliant, with};
 const CLIPPY_STEP: &str = "      - name: Clippy\n        run: cargo clippy --locked\n";
 const TEST_STEP: &str = "      - run: cargo test --locked\n";
 /// A job that is skipped on pull requests (critic case j01).
-const GATE_JOB: &str = "  gate:\n    runs-on: macos-14\n    timeout-minutes: 5\n    if: github.event_name == 'push'\n    steps:\n      - run: echo gate\n";
+const GATE_JOB: &str = "  gate:\n    runs-on: macos-15\n    timeout-minutes: 5\n    if: github.event_name == 'push'\n    steps:\n      - run: echo gate\n";
 
 fn contexts() -> Vec<String> {
     vec!["Build".to_string(), "Lint".to_string()]
@@ -137,7 +137,7 @@ fn unreadable_steps_of_required_jobs_fail_closed() {
 fn each_required_context_names_exactly_one_job() {
     let twice = with(
         CLIPPY_STEP,
-        &format!("{CLIPPY_STEP}  build2:\n    name: Build\n    runs-on: macos-14\n    timeout-minutes: 5\n    if: ${{{{ false }}}}\n    steps:\n      - run: echo skip\n"),
+        &format!("{CLIPPY_STEP}  build2:\n    name: Build\n    runs-on: macos-15\n    timeout-minutes: 5\n    if: ${{{{ false }}}}\n    steps:\n      - run: echo skip\n"),
     );
     let v = violations(&twice);
     assert_eq!(v.len(), 1, "{v:?}");
@@ -147,7 +147,7 @@ fn each_required_context_names_exactly_one_job() {
         reused_context_violations(&compliant(), &contexts()).len(),
         2
     );
-    let other = "jobs:\n  docs:\n    name: Docs\n    runs-on: macos-14\n";
+    let other = "jobs:\n  docs:\n    name: Docs\n    runs-on: macos-15\n";
     assert_eq!(
         reused_context_violations(other, &contexts()),
         Vec::<String>::new()

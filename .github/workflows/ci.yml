@@ -21,7 +21,7 @@ concurrency:
 jobs:
   test-rust:
     name: 🦀 Rust Core Tests (cxi / codex-mon)
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 30
     env:
       CARGO_INCREMENTAL: 0
@@ -118,10 +118,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: bash tests/install_restart_worker_wait.sh
 
-  # Not a required check. The required jobs run on macOS 14, which ships no
-  # /usr/bin/lockf, so the installer lock there always falls back to perl;
-  # this job runs the same test where lockf's descriptor form, the path
-  # macOS 15 and later take, exists.
+  # Not a required check. The required Rust job also runs on macOS 15, but
+  # tests/install_lock.sh only prints a note and skips its lockf cases where
+  # /usr/bin/lockf is missing. This job fails if /usr/bin/lockf, whose
+  # descriptor form macOS 15 and later use, is absent, so a runner image
+  # change cannot silently drop that coverage. The perl fallback that macOS 13 and 14 take
+  # is exercised by the same test with lockf hidden.
   install-lock-macos-15:
     name: 🔐 Installer Lock with lockf (macOS 15)
     runs-on: macos-15
@@ -142,7 +144,7 @@ jobs:
 
   test-swift:
     name: 🍏 Swift Menu Bar App Tests
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 20
     steps:
       - name: Checkout Code
@@ -200,7 +202,7 @@ jobs:
 
   security-scan:
     name: 🔒 Security & Privacy Scan
-    runs-on: macos-14
+    runs-on: macos-15
     timeout-minutes: 10
     steps:
       - name: Checkout Code
