@@ -1,5 +1,6 @@
 use super::account_switch_auth_service::AccountSwitchAuthService;
 use super::account_switch_commit_service::AccountSwitchCommitService;
+use super::account_switch_log_line::AccountSwitchLogLine;
 use super::account_switch_noop_service::AccountSwitchNoopService;
 use super::account_switch_preflight_service::AccountSwitchPreflightService;
 use super::account_target_resolver::resolve_account_with_sync;
@@ -9,7 +10,6 @@ use super::direct_switch_journal::{reconcile_pending_direct_switch, DirectSwitch
 use super::restart_window_task_service::RestartWindowTaskService;
 use super::switch_restart_target_service::SwitchRestartTargetService;
 use super::*;
-use crate::distribution::LogRedactionService;
 use crate::storage::load_accounts;
 
 /// `restore_window_tasks` is the user's explicit request to capture each
@@ -97,12 +97,11 @@ pub(super) fn switch_to_account_with(
     crate::logger::log(
         "INFO",
         trigger.as_category(),
-        &format!(
-            "Starting account switch previous_ref={} target_ref={} target_email_ref={} [running_threads={}]",
-            LogRedactionService::sanitize_field("account_id", previous_account_id),
-            LogRedactionService::sanitize_field("account_id", &target_account.id),
-            LogRedactionService::sanitize_field("email", &target_account.email),
-            running_threads.len()
+        &AccountSwitchLogLine::starting(
+            previous_account_id,
+            &target_account.id,
+            &target_account.email,
+            running_threads.len(),
         ),
     );
 
@@ -266,24 +265,14 @@ pub(super) fn switch_to_account_with(
         crate::logger::log(
             "WARN",
             trigger.as_category(),
-            &format!(
-                "Switched account_ref={} email_ref={} but recovery had error: {}",
-                LogRedactionService::sanitize_field("account_id", &target_account.id),
-                LogRedactionService::sanitize_field("email", &target_account.email),
-                err
-            ),
+            &AccountSwitchLogLine::recovery_failed(&target_account.id, &target_account.email, err),
         );
     }
 
     crate::logger::log(
         "INFO",
         trigger.as_category(),
-        &format!(
-            "Successfully switched account_ref={} email_ref={} [recovery_error={:?}]",
-            LogRedactionService::sanitize_field("account_id", &target_account.id),
-            LogRedactionService::sanitize_field("email", &target_account.email),
-            recovery_error
-        ),
+        &AccountSwitchLogLine::switched(&target_account.id, &target_account.email, &recovery_error),
     );
 
     Ok(SwitchOutcome { recovery_error })

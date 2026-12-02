@@ -1,8 +1,9 @@
 use crate::models::{AccountConfig, AccountsFile, AuthJson};
 use fs2::FileExt;
+use io_failure_cause::IoFailureCause;
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Write};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
+use std::os::unix::fs::{OpenOptionsExt, PermissionsExt};
 use std::path::PathBuf;
 
 #[path = "storage/accounts_registry_transaction_service.rs"]
@@ -11,10 +12,17 @@ mod accounts_registry_transaction_service;
 mod active_auth_compare_write_service;
 #[path = "storage/active_auth_create_service.rs"]
 mod active_auth_create_service;
+#[path = "storage/active_auth_read_service.rs"]
+mod active_auth_read_service;
 #[path = "storage/active_auth_remove_service.rs"]
 mod active_auth_remove_service;
+pub use active_auth_read_service::read_active_auth_json;
+#[cfg(test)]
+use active_auth_read_service::read_active_auth_json_with_hook;
 #[path = "storage/codex_home_resolver.rs"]
 mod codex_home_resolver;
+#[path = "storage/io_failure_cause.rs"]
+pub(crate) mod io_failure_cause;
 #[path = "storage/lock_wait_budget.rs"]
 mod lock_wait_budget;
 pub(crate) use active_auth_remove_service::compare_and_remove_active_auth_json;
@@ -60,47 +68,13 @@ fn acquire_switcher_lock(exclusive: bool) -> Result<File, String> {
         .create(true)
         .truncate(false)
         .open(&lock_path)
-        .map_err(|e| format!("Failed to open lockfile {}: {}", lock_path.display(), e))?;
+        .map_err(|error| {
+            IoFailureCause::describe("Monitor lock file could not be opened", &error)
+        })?;
     let _ = fs::set_permissions(&lock_path, fs::Permissions::from_mode(0o600));
 
     lock_wait_budget::lock_switcher(&file, exclusive)?;
     Ok(file)
-}
-
-pub fn read_active_auth_json() -> Result<AuthJson, String> {
-    read_active_auth_json_with_hook(|| {})
-}
-
-fn read_active_auth_json_with_hook(after_open: impl FnOnce()) -> Result<AuthJson, String> {
-    let path = auth_json_path();
-    let mut file = OpenOptions::new()
-        .read(true)
-        .custom_flags(libc::O_NOFOLLOW)
-        .open(&path)
-        .map_err(|_| "Active credential file could not be opened safely".to_string())?;
-    let opened = file
-        .metadata()
-        .map_err(|_| "Active credential identity could not be read".to_string())?;
-    if !opened.is_file() || opened.permissions().mode() & 0o777 != 0o600 {
-        return Err("Active credential file is not a private regular file".into());
-    }
-    lock_wait_budget::lock_file(&file, lock_wait_budget::LockMode::Shared)
-        .map_err(|wait| wait.describe(|_| "Active credential file could not be locked".into()))?;
-    after_open();
-
-    let mut content = String::new();
-    file.read_to_string(&mut content)
-        .map_err(|_| "Active credential file could not be read".to_string())?;
-
-    let named = fs::symlink_metadata(&path)
-        .map_err(|_| "Active credential identity changed during read".to_string())?;
-    if !named.is_file() || named.dev() != opened.dev() || named.ino() != opened.ino() {
-        return Err("Active credential identity changed during read".into());
-    }
-
-    let auth: AuthJson = serde_json::from_str(&content)
-        .map_err(|_| "Active credential file could not be parsed".to_string())?;
-    Ok(auth)
 }
 
 pub fn write_active_auth_json(auth: &AuthJson) -> Result<(), String> {
@@ -131,18 +105,29 @@ pub fn write_active_auth_json(auth: &AuthJson) -> Result<(), String> {
             .custom_flags(libc::O_NOFOLLOW)
             .mode(0o600)
             .open(&temp_path)
-            .map_err(|_| "Temporary credential file could not be created".to_string())?;
+            .map_err(|error| {
+                IoFailureCause::describe("Temporary credential file could not be created", &error)
+            })?;
         created = true;
 
-        file.lock_exclusive()
-            .map_err(|_| "Temporary credential file could not be locked".to_string())?;
+        file.lock_exclusive().map_err(|error| {
+            IoFailureCause::describe("Temporary credential file could not be locked", &error)
+        })?;
         file.write_all(content.as_bytes())
             .and_then(|_| file.sync_all())
-            .map_err(|_| "Temporary credential file could not be saved".to_string())?;
+            .map_err(|error| {
+                IoFailureCause::describe("Temporary credential file could not be saved", &error)
+            })?;
         file.set_permissions(fs::Permissions::from_mode(0o600))
-            .map_err(|_| "Temporary credential permissions could not be set".to_string())?;
-        fs::rename(&temp_path, &path)
-            .map_err(|_| "Active credential replacement failed".to_string())
+            .map_err(|error| {
+                IoFailureCause::describe(
+                    "Temporary credential permissions could not be set",
+                    &error,
+                )
+            })?;
+        fs::rename(&temp_path, &path).map_err(|error| {
+            IoFailureCause::describe("Active credential replacement failed", &error)
+        })
     })();
     if result.is_err() && created {
         let _ = fs::remove_file(&temp_path);

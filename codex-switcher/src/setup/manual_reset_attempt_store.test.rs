@@ -61,26 +61,29 @@ fn journal_load_rejects_malformed_unknown_and_oversized_payloads() {
 }
 
 /// Each failed stage keeps its own operator-facing message, and none of them
-/// includes a path or an I/O detail.
+/// includes a path; each names only the errno of the failed call.
 #[test]
 fn write_reports_the_stage_that_failed() {
     let cases = [
         (
             "prepare_directory",
-            "Manual reset directory could not be prepared",
+            "Manual reset directory could not be prepared (EIO)",
         ),
         (
             "create_staging",
-            "Manual reset staging file could not be created",
+            "Manual reset staging file could not be created (EIO)",
         ),
         (
             "save_staging",
-            "Manual reset staging file could not be saved",
+            "Manual reset staging file could not be saved (EIO)",
         ),
-        ("replace", "Manual reset attempt could not be replaced"),
+        (
+            "replace",
+            "Manual reset attempt could not be replaced (EIO)",
+        ),
         (
             "sync_directory",
-            "Manual reset attempt directory sync failed",
+            "Manual reset attempt directory sync failed (EIO)",
         ),
     ];
     for (failing, expected) in cases {

@@ -1,4 +1,5 @@
 use super::distribution_candidate::DistributionCandidate;
+use super::log_redaction_service::LogRedactionService;
 
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct DistributionPlan {
@@ -54,4 +55,35 @@ impl DistributionPlan {
             .collect::<Vec<_>>()
             .join(", ")
     }
+
+    /// The decision detail for the audit log. `app_target=`/`cli_target=` are
+    /// sensitive keys whose unquoted values would hide the rest of the line, so
+    /// the already-opaque references use the non-sensitive `app_ref`/`cli_ref`.
+    pub fn decision_log_detail(&self) -> String {
+        format!(
+            "app_ref={} cli_ref={} restart_required={} candidates=[{}]",
+            account_ref(self.target_app_id.as_deref()),
+            account_ref(self.target_cli_id.as_deref()),
+            self.restart_required,
+            self.candidate_summary()
+        )
+    }
+
+    pub fn dry_run_log_message(&self) -> String {
+        format!(
+            "Dry run completed: app_ref={}, cli_ref={}",
+            account_ref(self.target_app_id.as_deref()),
+            account_ref(self.target_cli_id.as_deref())
+        )
+    }
 }
+
+fn account_ref(account_id: Option<&str>) -> String {
+    account_id
+        .map(|value| LogRedactionService::sanitize_field("account_id", value))
+        .unwrap_or_else(|| "none".to_string())
+}
+
+#[cfg(test)]
+#[path = "distribution_plan.test.rs"]
+mod tests;
