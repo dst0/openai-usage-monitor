@@ -439,7 +439,10 @@ default uses it) and reads overrides from `$CODEX_HOME/keybindings.json`, an
 array of `{command, key}` entries: a command named by an entry uses exactly
 those keys, and every other command keeps its defaults. So Cmd+Opt+L still
 means Copy deeplink when no entry names `copyDeeplink` or binds L, which is
-the accepted keymap (the owner's dictation override passes). An edit still
+the accepted keymap (the owner's dictation override passes). ChatGPT
+26.1120.50957 also accepts `key: null` and an optional `version` entry field;
+the strict `{command, key}` shape check refuses both, so such a file blocks the
+probe until re-inspected. An edit still
 present when the command ends voids the result. A ChatGPT started with its
 own `CODEX_HOME` is not detected. The Desktop copies the link of
 `BrowserWindow.getFocusedWindow()` and otherwise falls back to its primary

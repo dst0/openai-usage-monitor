@@ -13,6 +13,6 @@
 - **Root cause:** The exact build gate is stale after every ChatGPT update by design.
 - **Resolution:** Add 26.1120.50957/30866 and update the docs that list inspected builds.
 - **Verification:** `tests/CodexWindowTaskProbeTests.swift`. Static inspection only; no installed multiwindow rehearsal has run.
-- **Prevention/follow-up:** The keymap entry may now carry an optional `version` field; the helper's strict `{command, key}` shape check refuses such a file (fail closed). Cold-task thread-read behavior was not re-inspected. Run `cxi window rehearse-task-restore --allow-focus-and-clipboard` after reinstalling.
+- **Prevention/follow-up:** The keymap entry may now carry an optional `version` field; the helper's strict `{command, key}` shape check refuses such a file, and `key: null` too (fail closed; documented in CODEX.md and the keymap service comment, not covered by a new test). Cold-task thread-read behavior was not re-inspected. Run `cxi window rehearse-task-restore --allow-focus-and-clipboard` after reinstalling.
 - **Reusable learning:** Each ChatGPT update needs a fresh read-only inspection of the four routing facts before the pin moves.
-- **References:** `scripts/CodexWindowTaskProbeValidation.swift`, `tests/CodexWindowTaskProbeTests.swift`, `CODEX.md`.
+- **References:** `2026-10-03-chatgpt-update-invalidated-window-build-gate.md`, `scripts/CodexWindowTaskProbeValidation.swift`, `tests/CodexWindowTaskProbeTests.swift`, `CODEX.md`.
