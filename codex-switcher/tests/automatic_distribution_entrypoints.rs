@@ -38,9 +38,11 @@ fn automatic_entrypoints_use_the_distribution_service() {
 fn the_daemon_keeps_one_automatic_backoff_across_ticks() {
     let daemon_loop = include_str!("../src/distribution/daemon_loop_service.rs");
     let tick = include_str!("../src/distribution/daemon_tick_service.rs");
+    let context = include_str!("../src/distribution/daemon_tick_context.rs");
+    assert!(context.contains("pub backoff: Arc<AutomaticDistributionBackoff>,"));
     let created = daemon_loop
-        .find("Arc::new(AutomaticDistributionBackoff::default())")
-        .expect("the daemon loop must own the automatic-distribution backoff");
+        .find("let mut context = DaemonTickContext::default();")
+        .expect("the daemon loop must own the tick context with the backoff");
     let tick_loop = daemon_loop
         .find("loop {")
         .expect("the daemon loop must have a tick loop");
@@ -48,6 +50,7 @@ fn the_daemon_keeps_one_automatic_backoff_across_ticks() {
         created < tick_loop,
         "a backoff made per tick would forget every failure"
     );
-    assert!(daemon_loop.contains("DaemonTickService::run(true, Some(&automatic_backoff))"));
+    assert!(daemon_loop.contains("DaemonTickService::run_in_loop(&mut context, tick_started)"));
+    assert!(tick.contains("let backoff = context.map(|context| &context.backoff);"));
     assert!(tick.contains("coordinator.with_automatic_backoff(backoff.clone())"));
 }
