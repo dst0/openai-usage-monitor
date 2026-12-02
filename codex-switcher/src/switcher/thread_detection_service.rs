@@ -66,10 +66,13 @@ pub fn get_thread_updated_at(codex_home: &std::path::Path, thread_id: &str) -> O
     }
 }
 
-/// Finds user-owned tasks whose latest terminal rollout event is a quota failure within a custom window.
-pub fn detect_quota_blocked_user_threads_since(window_secs: i64) -> Vec<String> {
+/// Finds user-owned tasks whose latest terminal rollout event is a quota
+/// failure at or after `since_unix`. The window is derived from the clock read
+/// here, so a caller's earlier clock sample cannot shift it past `since_unix`.
+pub fn detect_quota_blocked_user_threads_after(since_unix: i64) -> Vec<String> {
     let codex_home = crate::storage::codex_home();
     let now = chrono::Utc::now().timestamp();
+    let window_secs = now.saturating_sub(since_unix).max(0);
     detect_quota_blocked_user_threads_since_at(&codex_home, now, window_secs)
 }
 
@@ -90,7 +93,9 @@ fn detect_quota_blocked_user_threads_since_at(
 /// intentionally excludes active, aborted, queued, and manifest-only tasks:
 /// those are safe to recover but are not proof that a weekly reset is needed.
 pub fn detect_recent_quota_blocked_user_threads() -> Vec<String> {
-    detect_quota_blocked_user_threads_since(RECENT_QUOTA_WINDOW_SECS)
+    let codex_home = crate::storage::codex_home();
+    let now = chrono::Utc::now().timestamp();
+    detect_quota_blocked_user_threads_since_at(&codex_home, now, RECENT_QUOTA_WINDOW_SECS)
 }
 
 /// Checks if a thread's rollout log indicates an active turn or an incomplete turn needing resumption.

@@ -33,8 +33,16 @@ different account, including when two providers share one email. They allow
 unique same-account rotation and ignore blank optional token placeholders.
 The watchdog does not shorten the configured polling interval or scan recent
 quota-blocked tasks when both automatic switching and weekly auto-reset are
-disabled. Weekly auto-reset retains the rapid blocked-task probe when it is
-enabled independently of switching.
+disabled. It never starts a tick sooner than 30 seconds after the previous one
+started. A depleted active account wakes a tick only while switching is on and
+unheld, and only after another process changed the registry or the last
+tick's distribution was deferred. Weekly auto-reset keeps a blocked-task probe
+limited to quota errors newer than the last tick that refreshed the active
+account. The daemon sends each
+account at most one usage request per 30 seconds, saves only the quota it
+refreshed, logs a repeating tick failure's sanitized cause once with a
+10-minute count, and stops depleted-account wakes after two identical
+failures.
 For quota recovery, `state_5.sqlite` `updated_at` orders the 30 candidate
 threads; the four-hour eligibility age comes from the latest quota-error
 `task_complete` rollout event, not the SQLite metadata timestamp.
@@ -519,9 +527,9 @@ minutes doubling to 30, in memory only; manual requests never consult or
 change it. It remembers only the latest plan, ends a streak after any other
 attempt result or an hour without a failure, logs `AUTO_BACKOFF_ACTIVE` once
 per hold, and counts awake time (`Instant`).
-The watchdog suppresses its two-second depleted-account full quota-refresh wake
-during an active hold. An enabled weekly auto-reset can still wake a full tick
-for a recent blocked task, at most once every 30 seconds. Normal interval
+The watchdog suppresses its depleted-account full quota-refresh wake during an
+active hold. An enabled weekly auto-reset can still wake a full tick for a
+task blocked since the last tick, at most once every 30 seconds. Normal interval
 ticks, auth-file wakeups, and lightweight deferred recovery polling continue;
 a different plan is reconsidered at the next tick.
 
@@ -612,11 +620,15 @@ toolchain and the source. For a second spelling, Swift 6.4 reports
 `module '_DarwinFoundation1' is defined in both ...`; `swift-frontend` then
 crashed with signal 11 on the installer's `codex-ui-resume.swift` and on
 `tests/ScreenContrastTests.swift`, but not on a small `import Darwin` probe.
-Swift 5.10 on GitHub's `macos-14` runner reports
+Swift 5.10 on GitHub's `macos-14` runner (since retired; CI now runs on
+`macos-15`) reported
 `PCH was compiled with module cache path ...` and
 `missing required module 'SwiftShims'` instead, and Swift 6.4 reports the same
-recorded-path mismatch for a copied or moved cache. Fresh caches and same-path
-reuse work.
+recorded-path mismatch for a copied or moved cache. Swift 6.1.2 on GitHub's
+`macos-15` runner (checked 2026-12-02) compiles the small `import Darwin` probe
+of `tests/swift_module_cache_path.sh` through a second spelling without error,
+so that test records the control there and fails on any other toolchain that
+does the same until it is re-verified. Fresh caches and same-path reuse work.
 
 `scripts/install.sh` and `scripts/test_swift.sh` therefore never compile into
 `CLANG_MODULE_CACHE_PATH` itself. They create it if it is missing, resolve it

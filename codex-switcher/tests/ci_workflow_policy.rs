@@ -4,7 +4,8 @@
 //! workflow and repository script builds with `--locked`, cache keys that hash
 //! committed files, an all-targets Clippy gate, a required-job gate for every
 //! shell test under `tests/`, test steps that report after an earlier
-//! failure, and required branch-protection checks that always report. Rule
+//! failure, required branch-protection checks that always report, and jobs
+//! that run only on allowlisted runner images (`runner_labels.rs`). Rule
 //! logic lives in `ci_workflow_policy/rules.rs`, with the checkout, trigger,
 //! required-job, locked-cargo, lockfile, cache-key, Clippy gate, shell-test
 //! gate, test-step condition, and inherited-settings rules in `checkout.rs`,
@@ -76,6 +77,9 @@ mod test_step_condition;
 #[path = "ci_workflow_policy/shell_test_gate.rs"]
 mod shell_test_gate;
 
+#[path = "ci_workflow_policy/runner_labels.rs"]
+mod runner_labels;
+
 #[path = "ci_workflow_policy/fixtures.rs"]
 mod fixtures;
 
@@ -126,6 +130,7 @@ fn every_workflow_meets_ci_baseline() {
     let mut violations = Vec::new();
     for (name, text) in workflows() {
         let mut found = rules::workflow_violations(&text);
+        found.extend(runner_labels::runner_label_violations(&text));
         if name == REQUIRED_CHECK_WORKFLOW {
             required_workflow_checked = true;
             found.extend(required_checks::required_check_violations(

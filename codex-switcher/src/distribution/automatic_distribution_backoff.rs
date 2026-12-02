@@ -55,8 +55,8 @@ impl AutomaticDistributionBackoff {
         self.defer_at(logger, op_id, request, plan, Instant::now())
     }
 
-    /// Logs `AUTO_BACKOFF_ACTIVE` once per hold; the daemon's watchdog can
-    /// wake it every two seconds while the active account is depleted.
+    /// Logs `AUTO_BACKOFF_ACTIVE` once per hold; poll-interval, auth-file, and
+    /// weekly-reset ticks can reach it many times during one hold.
     pub(super) fn defer_at(
         &self,
         logger: &DistributionAuditLogger,
