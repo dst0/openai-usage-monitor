@@ -177,7 +177,7 @@ fn no_shell_tests_need_no_gate() {
 #[test]
 fn the_gate_in_a_job_that_is_not_required_is_rejected() {
     let text = format!(
-        "{}  extra:\n    name: Extra\n    runs-on: macos-14\n    timeout-minutes: 5\n    steps:\n{}",
+        "{}  extra:\n    name: Extra\n    runs-on: macos-15\n    timeout-minutes: 5\n    steps:\n{}",
         compliant(),
         gate_step()
     );
