@@ -1,7 +1,6 @@
-use super::{
-    build_status, coordinate_automatic_distribution_with, merge_quota_caches,
-    persist_quota_caches_with_hook, refresh_quota_caches_with, CliAuthFileIdentityService,
-};
+use super::{coordinate_automatic_distribution_with, CliAuthFileIdentityService};
+use crate::distribution::daemon_quota_cache_service::DaemonQuotaCacheService;
+use crate::distribution::daemon_status_file_builder::DaemonStatusFileBuilder;
 use crate::distribution::distribution_executor::DistributionExecutor;
 use crate::distribution::distribution_outcome::{DistributionOutcome, DistributionStatus};
 use crate::distribution::distribution_request::DistributionRequest;
@@ -131,7 +130,7 @@ fn quota_merge_cannot_replay_stale_active_tokens_over_desktop_refresh() {
     latest_registry.accounts[1].tokens.access_token = "reserve-after-switch".into();
     latest_registry.accounts[1].tokens.refresh_token = Some("reserve-latest-refresh".into());
 
-    merge_quota_caches(&stale_poll, &mut latest_registry);
+    DaemonQuotaCacheService::merge(&stale_poll, &mut latest_registry, |_| true);
 
     assert_eq!(latest_registry.accounts[0].last_primary_percentage, 17.0);
     assert_eq!(
@@ -157,12 +156,17 @@ fn daemon_does_not_authorize_oauth_refresh_for_any_account() {
     let mut accounts = depleted_accounts(false);
     let mut observed = Vec::new();
 
-    refresh_quota_caches_with(&mut accounts, |account, allow_refresh| {
-        observed.push((account.id.clone(), allow_refresh));
-        if allow_refresh {
-            account.tokens.refresh_token = Some("rotated-by-monitor".into());
-        }
-    });
+    DaemonQuotaCacheService::refresh_with(
+        &mut accounts,
+        None,
+        std::time::Instant::now(),
+        |account, allow_refresh| {
+            observed.push((account.id.clone(), allow_refresh));
+            if allow_refresh {
+                account.tokens.refresh_token = Some("rotated-by-monitor".into());
+            }
+        },
+    );
 
     assert_eq!(
         observed,
@@ -189,8 +193,10 @@ fn quota_save_cannot_overwrite_relogin_between_read_and_commit() {
     let mut relogged = stale_poll.clone();
     relogged.accounts[0].tokens.access_token = "new-browser-access".into();
     relogged.accounts[0].tokens.refresh_token = Some("new-browser-refresh".into());
-    let result =
-        persist_quota_caches_with_hook(&stale_poll, || crate::storage::save_accounts(&relogged));
+    let refreshed = ["active".to_string()].into_iter().collect();
+    let result = DaemonQuotaCacheService::persist_with_hook(&mut stale_poll, &refreshed, || {
+        crate::storage::save_accounts(&relogged)
+    });
     let final_registry = crate::storage::load_accounts().unwrap();
     std::fs::remove_dir_all(&home).unwrap();
 
@@ -206,7 +212,7 @@ fn quota_save_cannot_overwrite_relogin_between_read_and_commit() {
 fn status_does_not_attribute_cli_quota_without_verified_auth_file() {
     let accounts = depleted_accounts(true);
     let active = &accounts.accounts[0];
-    let status = build_status(&accounts, Some(active), &active.id, None);
+    let status = DaemonStatusFileBuilder::build(&accounts, Some(active), &active.id, None);
 
     assert!(status.active_account_id.is_none());
     assert!(status.accounts.iter().all(|account| !account.is_active));
@@ -226,7 +232,7 @@ fn cli_status_file_identity_requires_matching_live_auth_tokens() {
     env.populate(vec![account.clone()], Some("active"), None);
     let binding = CliAuthFileIdentityService::verified_id(&account);
     assert!(binding.is_some());
-    let status = build_status(
+    let status = DaemonStatusFileBuilder::build(
         &depleted_accounts(true),
         Some(&account),
         &account.id,
@@ -238,4 +244,58 @@ fn cli_status_file_identity_requires_matching_live_auth_tokens() {
     auth.tokens.as_mut().unwrap().access_token = "different-test-token".into();
     write_active_auth_json(&auth).unwrap();
     assert!(CliAuthFileIdentityService::verified_id(&account).is_none());
+}
+
+#[test]
+fn loop_audit_line_is_written_on_change_and_one_shot_always() {
+    let home = TestCodexHome::new("daemon-audit-dedupe");
+    crate::distribution::monitor_log_lifecycle_lock::MonitorLogLifecycleLock::ensure(home.path())
+        .unwrap();
+    let mut account = depleted_accounts(true).accounts.remove(0);
+    let mut audit = crate::distribution::daemon_audit_log::DaemonAuditLog::default();
+    let start = std::time::Instant::now();
+    let audit_lines = || {
+        std::fs::read_to_string(crate::logger::switcher_log_path())
+            .unwrap_or_default()
+            .lines()
+            .filter(|line| line.contains("[AUDIT] Active sprint="))
+            .count()
+    };
+    for step in 0..20 {
+        super::log_active_audit(
+            &account,
+            Some(&mut audit),
+            start + std::time::Duration::from_secs(step * 3),
+        );
+    }
+    assert_eq!(audit_lines(), 1);
+    account.last_primary_percentage = 12.5;
+    super::log_active_audit(
+        &account,
+        Some(&mut audit),
+        start + std::time::Duration::from_secs(61),
+    );
+    assert_eq!(audit_lines(), 2);
+    // Quota fields precede the unquoted account_ref, so redaction keeps them.
+    let log = std::fs::read_to_string(crate::logger::switcher_log_path()).unwrap();
+    assert!(log.contains("[AUDIT] Active sprint=12.5% weekly="), "{log}");
+    for (step, change) in [
+        |account: &mut crate::models::AccountConfig| account.last_weekly_percentage = Some(1.0),
+        |account: &mut crate::models::AccountConfig| account.last_credits = Some(9),
+        |account: &mut crate::models::AccountConfig| account.id = "other".into(),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        change(&mut account);
+        super::log_active_audit(
+            &account,
+            Some(&mut audit),
+            start + std::time::Duration::from_secs(62 + step as u64),
+        );
+        assert_eq!(audit_lines(), 3 + step, "change {step} must be audited");
+    }
+    super::log_active_audit(&account, None, start);
+    super::log_active_audit(&account, None, start);
+    assert_eq!(audit_lines(), 7);
 }
