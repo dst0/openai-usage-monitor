@@ -198,8 +198,8 @@ fn critic_workflows_fail_the_workflow_scan() {
             "    timeout-minutes: 30\n    &c if: ${{ false }}\n",
         ),
         with(
-            "    runs-on: macos-14\n",
-            "    runs-on: macos-14\u{85}    if: ${{ false }}\n",
+            "    runs-on: macos-15\n",
+            "    runs-on: macos-15\u{85}    if: ${{ false }}\n",
         ),
     ] {
         let v = crate::rules::workflow_violations(&text);
