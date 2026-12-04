@@ -25,6 +25,38 @@ func runUninstallLockCheckTests() {
     "a check that does not finish in time reports nil")
   assertTrue(Date().timeIntervalSince(started) < 5, "the check is bounded by its timeout")
 
+  // A timed-out check must not leave its children running: the whole process
+  // group goes, including a descendant that ignores SIGTERM.
+  let scratch = FileManager.default.temporaryDirectory
+    .appendingPathComponent("uninstall-lock-check-\(UUID().uuidString)", isDirectory: true)
+  try? FileManager.default.createDirectory(at: scratch, withIntermediateDirectories: true)
+  defer { try? FileManager.default.removeItem(at: scratch) }
+  for (name, child) in [("plain", "sleep 30 &"), ("ignores-term", "(trap '' TERM; exec sleep 30) &")] {
+    let pidFile = scratch.appendingPathComponent(name, isDirectory: false)
+    let spawnsChild = Data(
+      """
+      \(child)
+      echo $! > "$1"
+      wait
+      """.utf8)
+    let childStarted = Date()
+    assertTrue(
+      AppDelegate.bundledUninstallerExitStatus(script: spawnsChild, arguments: [pidFile.path], timeout: 0.5)
+        == nil,
+      "a check whose child (\(name)) outlives the timeout reports nil")
+    assertTrue(Date().timeIntervalSince(childStarted) < 5, "the \(name) check is bounded")
+    let written = (try? String(contentsOf: pidFile, encoding: .utf8))?
+      .trimmingCharacters(in: .whitespacesAndNewlines)
+    guard let text = written, let childPID = pid_t(text), childPID > 0 else {
+      assertTrue(false, "the \(name) script recorded its child's pid")
+      continue
+    }
+    errno = 0
+    let alive = kill(childPID, 0) == 0 || errno == EPERM
+    if alive { kill(childPID, SIGKILL) }
+    assertTrue(!alive, "the \(name) child is gone once the timed-out check returns")
+  }
+
   assertEqual(AppDelegate.uninstallInstallInProgressStatus, 75, "uninstall.sh refuses with EX_TEMPFAIL")
   let bundled = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
     .deletingLastPathComponent().appendingPathComponent("scripts/uninstall.sh")

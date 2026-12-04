@@ -159,32 +159,114 @@ extension AppDelegate {
   internal static let uninstallInstallInProgressStatus: Int32 = 75
 
   /// Runs the bundled uninstaller script with `arguments`, feeding the script on
-  /// stdin, and returns its exit status, or nil if it cannot start or does not
-  /// finish within `timeout`. Output is discarded.
+  /// stdin, and returns its exit status, or nil if it cannot start, is killed by
+  /// a signal, or does not finish within `timeout`. Output is discarded.
+  ///
+  /// The script runs as the leader of its own process group. On timeout the
+  /// whole group gets SIGTERM, then SIGKILL, and the call returns only after the
+  /// group is gone, so a command the script was waiting on cannot outlive it.
   internal static func bundledUninstallerExitStatus(
     script: Data, arguments: [String], timeout: TimeInterval = 10
   ) -> Int32? {
-    let input = Pipe()
-    let process = Process()
-    process.executableURL = URL(fileURLWithPath: "/bin/bash")
-    process.arguments = ["-s", "--"] + arguments
-    process.standardInput = input
-    process.standardOutput = FileHandle.nullDevice
-    process.standardError = FileHandle.nullDevice
-    let finished = DispatchSemaphore(value: 0)
-    process.terminationHandler = { _ in finished.signal() }
-    do {
-      try process.run()
-    } catch {
+    var fds: [Int32] = [-1, -1]
+    guard pipe(&fds) == 0 else { return nil }
+    let (readEnd, writeEnd) = (fds[0], fds[1])
+    // The feeder below owns the write end once the child starts; until then it
+    // is closed here. A parent copy left open would keep bash from ever seeing
+    // EOF on a script whose last line has no newline.
+    var writeEndOwned = true
+    defer {
+      close(readEnd)
+      if writeEndOwned { close(writeEnd) }
+    }
+    // A script that exits before reading all of its input must not kill the app.
+    _ = fcntl(writeEnd, F_SETNOSIGPIPE, 1)
+
+    var actions: posix_spawn_file_actions_t?
+    var attributes: posix_spawnattr_t?
+    guard posix_spawn_file_actions_init(&actions) == 0 else { return nil }
+    defer { posix_spawn_file_actions_destroy(&actions) }
+    guard posix_spawnattr_init(&attributes) == 0 else { return nil }
+    defer { posix_spawnattr_destroy(&attributes) }
+    // CLOEXEC_DEFAULT: the child gets only stdin, stdout and stderr, never the
+    // app's other descriptors (including the pipe's write end).
+    let flags = Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)
+    guard posix_spawn_file_actions_adddup2(&actions, readEnd, STDIN_FILENO) == 0,
+      posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0) == 0,
+      posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) == 0,
+      posix_spawnattr_setflags(&attributes, flags) == 0,
+      posix_spawnattr_setpgroup(&attributes, 0) == 0
+    else { return nil }
+
+    let argv = ["/bin/bash", "-s", "--"] + arguments
+    var cArgv: [UnsafeMutablePointer<CChar>?] = argv.map { strdup($0) } + [nil]
+    defer { cArgv.forEach { free($0) } }
+    var pid: pid_t = 0
+    guard posix_spawn(&pid, "/bin/bash", &actions, &attributes, &cArgv, environ) == 0 else {
       return nil
     }
-    input.fileHandleForWriting.write(script)
-    input.fileHandleForWriting.closeFile()
-    guard finished.wait(timeout: .now() + timeout) == .success else {
-      process.terminate()
-      return nil
+
+    // Feed the script on a background queue so a script that stops reading
+    // cannot stall the timeout below.
+    let feeder = DispatchQueue(label: "codex-monitor.uninstall-lock-check.stdin")
+    let feedEnd = writeEnd
+    writeEndOwned = false
+    feeder.async {
+      script.withUnsafeBytes { (buffer: UnsafeRawBufferPointer) in
+        var offset = 0
+        while offset < buffer.count, let base = buffer.baseAddress {
+          let written = write(feedEnd, base + offset, buffer.count - offset)
+          if written > 0 {
+            offset += written
+          } else if written < 0 && errno == EINTR {
+            continue
+          } else {
+            break
+          }
+        }
+      }
+      close(feedEnd)
     }
-    return process.terminationStatus
+
+    let deadline = Date().addingTimeInterval(timeout)
+    var status: Int32 = 0
+    while true {
+      let reaped = waitpid(pid, &status, WNOHANG)
+      if reaped == pid { break }
+      if reaped < 0 && errno != EINTR { return nil }
+      if Date() >= deadline {
+        terminateProcessGroup(leader: pid)
+        return nil
+      }
+      usleep(10_000)
+    }
+    // WIFEXITED / WEXITSTATUS, which Swift does not import as functions.
+    guard status & 0x7f == 0 else { return nil }
+    return (status >> 8) & 0xff
+  }
+
+  /// Ends every process in the group `leader` leads, reaps the leader, and
+  /// waits until no member is left. The leader stays an unreaped zombie until
+  /// both signals are sent, so its pid cannot be reused as another group's id.
+  private static func terminateProcessGroup(leader: pid_t) {
+    func groupExists() -> Bool { kill(-leader, 0) == 0 || errno == EPERM }
+    kill(-leader, SIGTERM)
+    var reaped = false
+    let graceDeadline = Date().addingTimeInterval(1)
+    while Date() < graceDeadline {
+      var status: Int32 = 0
+      if !reaped && waitpid(leader, &status, WNOHANG) == leader { reaped = true }
+      if reaped && !groupExists() { return }
+      usleep(10_000)
+    }
+    kill(-leader, SIGKILL)
+    var status: Int32 = 0
+    while !reaped && waitpid(leader, &status, 0) < 0 && errno == EINTR {}
+    let killDeadline = Date().addingTimeInterval(5)
+    while groupExists() && Date() < killDeadline {
+      kill(-leader, SIGKILL)
+      usleep(10_000)
+    }
   }
 
   @objc internal func toggleLaunchAtLogin() {
