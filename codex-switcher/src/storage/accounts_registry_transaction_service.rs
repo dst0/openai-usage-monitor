@@ -1,3 +1,4 @@
+use super::io_failure_cause::IoFailureCause;
 use crate::models::AccountsFile;
 use fs2::FileExt;
 use std::fs::{self, OpenOptions};
@@ -20,7 +21,10 @@ impl AccountsRegistryTransactionService {
                 Self::write_unlocked(initial)?;
                 Ok(initial.clone())
             }
-            Err(_) => Err("Accounts registry presence could not be checked".into()),
+            Err(error) => Err(IoFailureCause::describe(
+                "Accounts registry presence could not be checked",
+                &error,
+            )),
         }
     }
 
@@ -54,12 +58,15 @@ impl AccountsRegistryTransactionService {
             .read(true)
             .custom_flags(libc::O_NOFOLLOW)
             .open(path)
-            .map_err(|_| "Accounts registry could not be opened safely".to_string())?;
+            .map_err(|error| {
+                IoFailureCause::describe("Accounts registry could not be opened safely", &error)
+            })?;
         lock_file(&file, LockMode::Shared)
             .map_err(|wait| wait.describe(|_| "Accounts registry could not be locked".into()))?;
         let mut content = String::new();
-        file.read_to_string(&mut content)
-            .map_err(|_| "Accounts registry could not be read".to_string())?;
+        file.read_to_string(&mut content).map_err(|error| {
+            IoFailureCause::describe("Accounts registry could not be read", &error)
+        })?;
         serde_json::from_str(&content)
             .map_err(|_| "Accounts registry could not be parsed".to_string())
     }
@@ -67,8 +74,9 @@ impl AccountsRegistryTransactionService {
     fn write_unlocked(accounts: &AccountsFile) -> Result<(), String> {
         let path = accounts_json_path();
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent)
-                .map_err(|_| "Accounts directory could not be created".to_string())?;
+            fs::create_dir_all(parent).map_err(|error| {
+                IoFailureCause::describe("Accounts directory could not be created", &error)
+            })?;
         }
         let mut nonce = [0u8; 8];
         getrandom::getrandom(&mut nonce)
@@ -88,19 +96,34 @@ impl AccountsRegistryTransactionService {
                 .custom_flags(libc::O_NOFOLLOW)
                 .mode(0o600)
                 .open(&temp_path)
-                .map_err(|_| "Temporary accounts registry could not be created".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe(
+                        "Temporary accounts registry could not be created",
+                        &error,
+                    )
+                })?;
             created = true;
-            file.lock_exclusive()
-                .map_err(|_| "Temporary accounts registry could not be locked".to_string())?;
+            file.lock_exclusive().map_err(|error| {
+                IoFailureCause::describe("Temporary accounts registry could not be locked", &error)
+            })?;
             file.write_all(&content)
                 .and_then(|_| file.sync_all())
-                .map_err(|_| "Temporary accounts registry could not be saved".to_string())?;
-            file.set_permissions(fs::Permissions::from_mode(0o600))
-                .map_err(|_| {
-                    "Temporary accounts registry permissions could not be set".to_string()
+                .map_err(|error| {
+                    IoFailureCause::describe(
+                        "Temporary accounts registry could not be saved",
+                        &error,
+                    )
                 })?;
-            fs::rename(&temp_path, &path)
-                .map_err(|_| "Accounts registry replacement failed".to_string())?;
+            file.set_permissions(fs::Permissions::from_mode(0o600))
+                .map_err(|error| {
+                    IoFailureCause::describe(
+                        "Temporary accounts registry permissions could not be set",
+                        &error,
+                    )
+                })?;
+            fs::rename(&temp_path, &path).map_err(|error| {
+                IoFailureCause::describe("Accounts registry replacement failed", &error)
+            })?;
             Ok(())
         })();
         if result.is_err() && created {

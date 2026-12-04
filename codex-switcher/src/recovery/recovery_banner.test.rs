@@ -90,3 +90,25 @@ fn unit_tests_cannot_resolve_the_installed_banner_helper() {
         banner_helper_candidates,
     );
 }
+
+/// Background output goes through `sanitize_text`; the target count must
+/// survive, and an operation id must keep the reference the AUDIT log uses.
+#[test]
+fn confirmed_line_keeps_the_target_count_and_the_audit_operation_reference() {
+    for operation_id in [
+        "op_dist_1700000000000_0123456789ab",
+        "account_switch-synthetic",
+    ] {
+        let logged = crate::distribution::LogRedactionService::sanitize_text(&confirmed_line(
+            operation_id,
+            2,
+        ));
+        assert_eq!(
+            logged,
+            format!(
+                "RECOVERY_BANNER_CONFIRMED targets=2 operation_id={}",
+                crate::distribution::LogRedactionService::sanitize_field("op_id", operation_id)
+            )
+        );
+    }
+}

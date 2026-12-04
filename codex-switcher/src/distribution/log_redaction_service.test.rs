@@ -289,3 +289,31 @@ fn nested_operational_fields_fail_closed_without_deep_recursion() {
     let clean = LogRedactionService::sanitize_text(&nested);
     assert!(!clean.contains("synthetic-tail"));
 }
+
+/// An unquoted account reference has no provable end, so the redactor hides
+/// it and everything after it. That is the multiword fail-closed rule, and it
+/// is why every log line puts an `account_ref` value after the fields an
+/// operator needs. The daemon's AUDIT line lost its quota fields to this rule,
+/// and its reference was a hash of the whole tail, not the account's own ref.
+#[test]
+fn fields_after_an_unquoted_account_ref_are_hidden_and_fields_before_it_survive() {
+    let account = LogRedactionService::sanitize_field("account_id", "synthetic-account");
+    let hidden = LogRedactionService::sanitize_text(&format!(
+        "Active account_ref={account} sprint=41.0% weekly=60.0% credits=2"
+    ));
+    assert!(hidden.starts_with("Active account_ref=acct_"), "{hidden}");
+    assert_eq!(hidden.split_whitespace().count(), 2, "{hidden}");
+    assert!(
+        !hidden.contains("sprint") && !hidden.contains("credits"),
+        "{hidden}"
+    );
+    assert_ne!(hidden, format!("Active account_ref={account}"));
+
+    let kept = LogRedactionService::sanitize_text(&format!(
+        "Active sprint=41.0% weekly=60.0% credits=2 account_ref={account}"
+    ));
+    assert_eq!(
+        kept,
+        format!("Active sprint=41.0% weekly=60.0% credits=2 account_ref={account}")
+    );
+}

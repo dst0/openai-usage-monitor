@@ -67,7 +67,7 @@ func uniqueWindowFrameMapping(
   return mapping
 }
 
-/// Inspected Desktop builds: both bind `copyDeeplink` to CmdOrCtrl+Alt+L,
+/// Inspected Desktop builds: all bind `copyDeeplink` to CmdOrCtrl+Alt+L,
 /// route a task link to the most recently focused primary window, and expose
 /// File > New Window when multiwindow is enabled. Another build is refused
 /// until its bundle is re-inspected. This proves static routing, not that a
@@ -76,6 +76,7 @@ let verifiedDesktopBundleIdentifier = "com.openai.codex"
 private let inspectedDesktopBuilds = [
   (version: "26.924.22138", build: "11645"),
   (version: "26.928.31416", build: "12553"),
+  (version: "26.1120.50957", build: "30866"),
 ]
 
 func isVerifiedDesktopBuild(bundleIdentifier: String?, version: String?, buildNumber: String?) -> Bool {

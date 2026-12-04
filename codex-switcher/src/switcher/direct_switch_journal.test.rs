@@ -146,7 +146,10 @@ fn unsafe_intent_symlink_and_mode_fail_closed() {
     )
     .is_err());
     assert_eq!(std::fs::read(&victim).unwrap(), b"keep synthetic data");
-    assert!(DirectSwitchJournalStore::load(env.home()).is_err());
+    assert_eq!(
+        DirectSwitchJournalStore::load(env.home()).err(),
+        Some("Direct switch intent could not be opened safely (ELOOP)".into())
+    );
     std::fs::remove_file(&path).unwrap();
     DirectSwitchJournal::begin(
         env.home(),

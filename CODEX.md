@@ -33,8 +33,16 @@ different account, including when two providers share one email. They allow
 unique same-account rotation and ignore blank optional token placeholders.
 The watchdog does not shorten the configured polling interval or scan recent
 quota-blocked tasks when both automatic switching and weekly auto-reset are
-disabled. Weekly auto-reset retains the rapid blocked-task probe when it is
-enabled independently of switching.
+disabled. It never starts a tick sooner than 30 seconds after the previous one
+started. A depleted active account wakes a tick only while switching is on and
+unheld, and only after another process changed the registry or the last
+tick's distribution was deferred. Weekly auto-reset keeps a blocked-task probe
+limited to quota errors newer than the last tick that refreshed the active
+account. The daemon sends each
+account at most one usage request per 30 seconds, saves only the quota it
+refreshed, logs a repeating tick failure's sanitized cause once with a
+10-minute count, and stops depleted-account wakes after two identical
+failures.
 For quota recovery, `state_5.sqlite` `updated_at` orders the 30 candidate
 threads; the four-hour eligibility age comes from the latest quota-error
 `task_complete` rollout event, not the SQLite metadata timestamp.
@@ -347,7 +355,7 @@ restart before credentials change. This holds when
 `preserve_window_bounds_on_restart=false`; that setting controls geometry only.
 
 Desktop gives Monitor no window-to-task interface. Inspection of ChatGPT
-26.924.22138 and 26.928.31416 (read-only, from their bundles) shows that it persists
+26.924.22138, 26.928.31416, and 26.1120.50957 (read-only, from their bundles) shows that it persists
 only one `electron-main-window-bounds` record, relaunches one primary window
 without a task, sends a `codex://threads/<id>` link to its most recently
 focused primary window (focus events update that choice), and opens a
@@ -430,7 +438,7 @@ any visible change they require the account's `~/.codex` as the Codex home
 (resolved from the user database, not `$HOME`), hold the switch/recovery
 operation lock for the whole run, and refuse a keymap entry that names
 `copyDeeplink` or binds the L key, more than one ChatGPT process, a build
-other than 26.924.22138 (11645) or a bundle changed since launch, a macOS
+other than 26.924.22138 (11645), 26.928.31416 (12553), or 26.1120.50957 (30866), or a bundle changed since launch, a macOS
 App Shortcut on Cmd+Opt+L, a keyboard layout on which that key does not type
 `l` with Command held, missing Accessibility or event-posting access,
 pasteboard access set to deny, and minimized windows. ChatGPT 26.924.22138
@@ -439,7 +447,10 @@ default uses it) and reads overrides from `$CODEX_HOME/keybindings.json`, an
 array of `{command, key}` entries: a command named by an entry uses exactly
 those keys, and every other command keeps its defaults. So Cmd+Opt+L still
 means Copy deeplink when no entry names `copyDeeplink` or binds L, which is
-the accepted keymap (the owner's dictation override passes). An edit still
+the accepted keymap (the owner's dictation override passes). ChatGPT
+26.1120.50957 also accepts `key: null` and an optional `version` entry field;
+the strict `{command, key}` shape check refuses both, so such a file blocks the
+probe until re-inspected. An edit still
 present when the command ends voids the result. A ChatGPT started with its
 own `CODEX_HOME` is not detected. The Desktop copies the link of
 `BrowserWindow.getFocusedWindow()` and otherwise falls back to its primary
@@ -516,9 +527,9 @@ minutes doubling to 30, in memory only; manual requests never consult or
 change it. It remembers only the latest plan, ends a streak after any other
 attempt result or an hour without a failure, logs `AUTO_BACKOFF_ACTIVE` once
 per hold, and counts awake time (`Instant`).
-The watchdog suppresses its two-second depleted-account full quota-refresh wake
-during an active hold. An enabled weekly auto-reset can still wake a full tick
-for a recent blocked task, at most once every 30 seconds. Normal interval
+The watchdog suppresses its depleted-account full quota-refresh wake during an
+active hold. An enabled weekly auto-reset can still wake a full tick for a
+task blocked since the last tick, at most once every 30 seconds. Normal interval
 ticks, auth-file wakeups, and lightweight deferred recovery polling continue;
 a different plan is reconsidered at the next tick.
 
@@ -545,6 +556,11 @@ deep-link handler first reads the requested thread and may stop without
 navigation when that read returns no thread. The revised window-opening path
 has passed scripted tests, but no installed multiwindow rehearsal or cold-task
 recovery has passed. URL acceptance is not owner or recovery proof.
+The app installed on 2026-12-02 was 26.1120.50957 (build 30866); the same static
+checks (Copy deeplink binding, `keybindings.json` shape, most-recently-active
+primary-window routing, File > New Window under `multiWindow`) matched. Its
+cold-task thread-read behavior was not re-inspected, and no live rehearsal has
+passed on it.
 
 The Menu Bar's APP quota comes from `desktop-app-session.json` only when its
 saved account is bound to the exact live ChatGPT PID and process birth time.
@@ -604,11 +620,15 @@ toolchain and the source. For a second spelling, Swift 6.4 reports
 `module '_DarwinFoundation1' is defined in both ...`; `swift-frontend` then
 crashed with signal 11 on the installer's `codex-ui-resume.swift` and on
 `tests/ScreenContrastTests.swift`, but not on a small `import Darwin` probe.
-Swift 5.10 on GitHub's `macos-14` runner reports
+Swift 5.10 on GitHub's `macos-14` runner (since retired; CI now runs on
+`macos-15`) reported
 `PCH was compiled with module cache path ...` and
 `missing required module 'SwiftShims'` instead, and Swift 6.4 reports the same
-recorded-path mismatch for a copied or moved cache. Fresh caches and same-path
-reuse work.
+recorded-path mismatch for a copied or moved cache. Swift 6.1.2 on GitHub's
+`macos-15` runner (checked 2026-12-02) compiles the small `import Darwin` probe
+of `tests/swift_module_cache_path.sh` through a second spelling without error,
+so that test records the control there and fails on any other toolchain that
+does the same until it is re-verified. Fresh caches and same-path reuse work.
 
 `scripts/install.sh` and `scripts/test_swift.sh` therefore never compile into
 `CLANG_MODULE_CACHE_PATH` itself. They create it if it is missing, resolve it

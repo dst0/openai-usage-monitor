@@ -10,7 +10,7 @@ struct CodexWindowTaskProbeTests {
     taskLinksAreBuiltOnlyFromCanonicalIDs()
     windowMappingIsOneToOne()
     windowMappingFailsClosedOnAmbiguity()
-    onlyTheInspectedDesktopBuildIsAccepted()
+    onlyInspectedDesktopBuildsAreAccepted()
     appShortcutsOnTheCopyKeyAreRefused()
     privateOrPromptingPasteboardIsNotRead()
     copyKeyTypesItsLetterOnlyOnMatchingLayouts()
@@ -110,18 +110,34 @@ struct CodexWindowTaskProbeTests {
     precondition(map([31, 31], [31: left], [left, left]) == nil)
   }
 
-  static func onlyTheInspectedDesktopBuildIsAccepted() {
+  static func onlyInspectedDesktopBuildsAreAccepted() {
     precondition(isVerifiedDesktopBuild(
       bundleIdentifier: "com.openai.codex", version: "26.924.22138", buildNumber: "11645"))
     precondition(isVerifiedDesktopBuild(
       bundleIdentifier: "com.openai.codex", version: "26.928.31416", buildNumber: "12553"))
+    precondition(isVerifiedDesktopBuild(
+      bundleIdentifier: "com.openai.codex", version: "26.1120.50957", buildNumber: "30866"))
+    // Every version/build pair outside the diagonal of inspected pairs is refused.
+    let pairs = [("26.924.22138", "11645"), ("26.928.31416", "12553"), ("26.1120.50957", "30866")]
+    for (i, version) in pairs.map(\.0).enumerated() {
+      for (j, build) in pairs.map(\.1).enumerated() where i != j {
+        precondition(!isVerifiedDesktopBuild(
+          bundleIdentifier: "com.openai.codex", version: version, buildNumber: build))
+      }
+    }
     for (identifier, version, build) in [
+      ("com.openai.codex", "26.1120.50957 ", "30866"), ("com.openai.codex", "26.1120.50957", " 30866"),
+      ("com.openai.codex", nil, "30866"), ("com.openai.codex", "26.1120.50957", nil),
+      ("com.openai.codex", "", ""), ("COM.OPENAI.CODEX", "26.1120.50957", "30866"),
       // The earlier inspected build is no longer accepted: its keymap rules
       // were not re-read for the relaxed keymap check.
       ("com.openai.codex", "26.924.20706", "11431"),
       ("com.openai.codex", "26.924.22139", "11645"), ("com.openai.codex", "26.924.2213", "11645"),
       ("com.openai.codex", "26.928.31416", "12554"),
       ("com.openai.codex", "26.928.31415", "12553"),
+      ("com.openai.codex", "26.1120.50957", "30867"), ("com.openai.codex", "26.1120.50958", "30866"),
+      ("com.openai.codex", "26.1120.5095", "30866"), ("com.openai.chat", "26.1120.50957", "30866"),
+      ("com.openai.codex", "26.1120.50957", "12553"), ("com.openai.codex", "26.928.31416", "30866"),
       ("com.openai.chat", "26.924.22138", "11645"), ("com.openai.codex", "26.924.22138", "11646"),
       ("com.openai.codex", nil, "11645"), (nil, "26.924.22138", "11645"),
       ("com.openai.codex", "26.924.22138", nil),

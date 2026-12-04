@@ -2,6 +2,8 @@
 mod account_switch_auth_service;
 #[path = "switcher/account_switch_commit_service.rs"]
 mod account_switch_commit_service;
+#[path = "switcher/account_switch_log_line.rs"]
+mod account_switch_log_line;
 #[path = "switcher/account_switch_noop_service.rs"]
 mod account_switch_noop_service;
 #[path = "switcher/account_switch_preflight_service.rs"]
@@ -82,7 +84,7 @@ pub use switch_outcome::SwitchOutcome;
 pub use switch_trigger::SwitchTrigger;
 pub(crate) use thread_detection_service::quota_failure_timestamp;
 pub use thread_detection_service::{
-    detect_in_progress_threads, detect_quota_blocked_user_threads_since,
+    detect_in_progress_threads, detect_quota_blocked_user_threads_after,
     detect_recent_quota_blocked_user_threads,
 };
 pub use thread_identity::{

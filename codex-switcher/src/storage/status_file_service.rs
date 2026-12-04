@@ -1,3 +1,4 @@
+use super::io_failure_cause::IoFailureCause;
 use crate::models::{Settings, StatusFile};
 use std::fs::{self, OpenOptions};
 use std::io::{Read, Write};
@@ -42,12 +43,20 @@ fn write_status_file_unlocked(status: &StatusFile) -> Result<(), String> {
             .custom_flags(libc::O_NOFOLLOW)
             .mode(0o600)
             .open(&temp_path)
-            .map_err(|_| "Temporary status file could not be created safely".to_string())?;
+            .map_err(|error| {
+                IoFailureCause::describe(
+                    "Temporary status file could not be created safely",
+                    &error,
+                )
+            })?;
         created = true;
         file.write_all(&content)
             .and_then(|_| file.sync_all())
-            .map_err(|_| "Temporary status file could not be saved".to_string())?;
-        fs::rename(&temp_path, &path).map_err(|_| "Status file replacement failed".to_string())
+            .map_err(|error| {
+                IoFailureCause::describe("Temporary status file could not be saved", &error)
+            })?;
+        fs::rename(&temp_path, &path)
+            .map_err(|error| IoFailureCause::describe("Status file replacement failed", &error))
     })();
     if result.is_err() && created {
         let _ = fs::remove_file(&temp_path);
@@ -62,17 +71,21 @@ pub fn read_status_file() -> Result<StatusFile, String> {
         .read(true)
         .custom_flags(libc::O_NOFOLLOW)
         .open(&path)
-        .map_err(|_| "Status file could not be opened safely".to_string())?;
+        .map_err(|error| {
+            IoFailureCause::describe("Status file could not be opened safely", &error)
+        })?;
     if !file
         .metadata()
-        .map_err(|_| "Status file identity could not be read".to_string())?
+        .map_err(|error| {
+            IoFailureCause::describe("Status file identity could not be read", &error)
+        })?
         .is_file()
     {
         return Err("Status path is not a regular file".into());
     }
     let mut content = String::new();
     file.read_to_string(&mut content)
-        .map_err(|_| "Status file could not be read".to_string())?;
+        .map_err(|error| IoFailureCause::describe("Status file could not be read", &error))?;
     let status: StatusFile = serde_json::from_str(&content)
         .map_err(|_| "Status file could not be parsed".to_string())?;
     Ok(status)
@@ -84,7 +97,12 @@ pub fn sync_settings_to_status_file() -> Result<(), String> {
         let mut status = match fs::symlink_metadata(path) {
             Ok(_) => read_status_file()?,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-            Err(_) => return Err("Status file presence could not be checked".into()),
+            Err(error) => {
+                return Err(IoFailureCause::describe(
+                    "Status file presence could not be checked",
+                    &error,
+                ))
+            }
         };
         apply_settings(&mut status, &registry.settings);
         write_status_file_unlocked(&status)

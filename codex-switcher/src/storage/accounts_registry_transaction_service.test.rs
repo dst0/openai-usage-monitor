@@ -134,3 +134,45 @@ fn registry_autoimport_cannot_replace_a_concurrent_registry_creation() {
 
     drop(env);
 }
+
+/// The staging file is created with `create_new|O_NOFOLLOW`. When that fails
+/// (a full disk, a read-only home) the error names the errno, not the path.
+#[test]
+fn registry_staging_failure_names_its_cause() {
+    // Root ignores directory modes, so the staging create would succeed.
+    // SAFETY: geteuid has no inputs and does not access Rust-managed memory.
+    if unsafe { libc::geteuid() } == 0 {
+        return;
+    }
+    struct RestoreMode(std::path::PathBuf);
+    impl Drop for RestoreMode {
+        fn drop(&mut self) {
+            let _ = std::fs::set_permissions(&self.0, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+    let env = crate::distribution::test_helper::TestEnv::new("registry_staging_cause");
+    AccountsRegistryTransactionService::save(&AccountsFile::default()).unwrap();
+    let restore = RestoreMode(env.home().to_path_buf());
+    std::fs::set_permissions(&restore.0, std::fs::Permissions::from_mode(0o500)).unwrap();
+    let outcome = AccountsRegistryTransactionService::save(&AccountsFile::default());
+    drop(restore);
+    drop(env);
+    assert_eq!(
+        outcome,
+        Err("Temporary accounts registry could not be created (EACCES)".into())
+    );
+}
+
+#[test]
+fn registry_open_failure_names_its_cause() {
+    let env = crate::distribution::test_helper::TestEnv::new("registry_open_cause");
+    let victim = env.home().join("unrelated.json");
+    std::fs::write(&victim, b"{}").unwrap();
+    symlink(&victim, env.home().join("accounts.json")).unwrap();
+    let outcome = AccountsRegistryTransactionService::update(|_| Ok(()));
+    drop(env);
+    assert_eq!(
+        outcome.map(|_| ()),
+        Err("Accounts registry could not be opened safely (ELOOP)".into())
+    );
+}
