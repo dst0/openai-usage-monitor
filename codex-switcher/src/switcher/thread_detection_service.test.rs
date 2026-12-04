@@ -408,3 +408,52 @@ fn unreadable_recovery_journal_blocks_all_detection() {
         "a broken journal must not let a restart revive ownerless targets"
     );
 }
+
+/// A quota failure that ended `seconds_ago` before `now`.
+fn quota_failure(now: i64, seconds_ago: i64) -> String {
+    let failed_at = Utc
+        .timestamp_opt(now - seconds_ago, 0)
+        .single()
+        .unwrap()
+        .to_rfc3339();
+    let event = serde_json::json!({
+        "timestamp": failed_at, "type": "event_msg",
+        "payload": {"type": "task_complete", "turn_id": "turn", "last_agent_message": null,
+            "error": {"message": "usage_limit_exceeded"}}
+    });
+    format!("{event}\n")
+}
+
+#[test]
+fn a_compressed_thread_never_borrows_another_threads_quota_failure() {
+    use crate::rollout_storage::test_rollout_home::TestRolloutHome;
+    // Regression: Codex compressed this thread's rollout but its index row
+    // keeps the plain path. The old lookup then took another thread's
+    // rollout whose name contains this ID, and that thread's fresh quota
+    // failure made this one a weekly-reset candidate.
+    let home = TestRolloutHome::new("quota-compressed");
+    let day = "sessions/2026/01/02";
+    let thread = TestRolloutHome::thread_id(1);
+    let other = TestRolloutHome::thread_id(2);
+    let name = TestRolloutHome::rollout_name(&thread);
+    let plain = home.path().join(day).join(&name);
+    home.index_threads(&[(&thread, &plain)]);
+    let compressed = home.write(day, &format!("{name}.zst"), b"\x28\xb5\x2f\xfd frame");
+    let now = Utc::now().timestamp();
+    home.write(
+        "sessions/2026/03/04",
+        &format!("rollout-2026-03-04T05-06-07-{other}_{thread}.jsonl"),
+        quota_failure(now, 60).as_bytes(),
+    );
+
+    assert!(detect_quota_blocked_user_threads_since_at(home.path(), now, 4 * 3600).is_empty());
+
+    // The fixture can be detected: once the thread's own rollout is plain
+    // again with that failure, it is reported.
+    fs::remove_file(compressed).unwrap();
+    home.write(day, &name, quota_failure(now, 60).as_bytes());
+    assert_eq!(
+        detect_quota_blocked_user_threads_since_at(home.path(), now, 4 * 3600),
+        [thread]
+    );
+}

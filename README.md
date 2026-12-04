@@ -348,7 +348,7 @@ cxi recovery-preflight
 ### 🤖 What the Installer Does Automatically
 1. **Compiles the Rust CLI (`codex-mon` / `cxi`)** with maximum release optimizations, from the dependency versions pinned in the committed `Cargo.lock` (`cargo build --release --locked`).
 2. **Installs to `~/.local/bin`** and adds an exact shell `$PATH` block to `~/.zshrc` (and an existing `~/.bash_profile`).
-3. **Configures the transparent CLI shim** at `~/.local/bin/codex`.
+3. **Configures the transparent CLI shim** at `~/.local/bin/codex`. The shim is a symlink to `codex-mon`, which runs the real Codex CLI behind the quota pre-flight whenever its own name is `codex`, whether it was started by full path or as the bare `codex` a shell finds on `PATH`.
 4. **Builds the native macOS Menu Bar application** (`Codex Monitor.app`) and installs it into `/Applications` when writable, otherwise `~/Applications` (a system install also creates a `~/Applications` symlink).
 5. **Registers macOS Login Item** for seamless launch on Mac startup.
 6. **Configures 24/7 background `launchd` daemon** (`~/Library/LaunchAgents/com.codex.switcher.plist`).
@@ -599,6 +599,8 @@ cxi resume
 # Or resume a specific thread by ID or URL:
 cxi resume 01a07d3c-3008-75c2-87a6-2c5c75f0e48b
 cxi resume "codex://threads/01a07d3c-3008-75c2-87a6-2c5c75f0e48b"
+# A task Codex has stored compressed (see "Inspect Session Storage") is refused
+# before anything is launched or sent; open it in Codex instead.
 
 # Real restart plus verified recovery; no account change. Safe to invoke inside Codex:
 cxi restart
@@ -648,7 +650,31 @@ After taking the flock, a waiting writer reopens the pathname and verifies the
 same inode before writing. A committed app swap disarms rollback before best-effort backup
 cleanup, preserving the installed new bundle if cleanup is interrupted.
 
-### 12. Open Interactive Documentation
+### 12. Inspect Session Storage
+```bash
+cxi sessions
+```
+
+Prints how many session rollouts under `~/.codex/sessions` and
+`~/.codex/archived_sessions` are plain (`rollout-*.jsonl`) or compressed
+(`rollout-*.jsonl.zst`), their sizes, and the space the compressed ones save.
+The command is read-only: it reads directory entries, file sizes, and the first
+18 bytes of each compressed rollout (the zstd frame header, which records the
+original size), and never follows a symlink below those two directories.
+
+Codex compresses rollouts itself: its own worker replaces a rollout that has
+not changed for about a week with a `.jsonl.zst` file (observed with Codex
+0.173 in ChatGPT 26.1123; the thread index keeps naming the plain path of an
+unarchived thread), and a task that continues is written as a plain file
+again. The Monitor never compresses, restores, or decodes a rollout, and has no
+setting for it. A task whose rollout is compressed has no bytes the Monitor can
+read by offset, so automatic recovery never targets it and `cxi resume <id>`
+refuses it with the `codex://threads/<id>` link to open instead. To read a
+compressed rollout with other tools, decode a copy into a private directory
+(`zstd -dc <file> > "$(mktemp -d)/copy.jsonl"`) rather than changing files
+under `~/.codex` or writing a transcript to the shared `/tmp`.
+
+### 13. Open Interactive Documentation
 ```bash
 cxi helps
 ```

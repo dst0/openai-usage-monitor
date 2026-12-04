@@ -6,11 +6,17 @@ use super::restart_window_task_service::RestartWindowTaskService;
 use super::restart_worker_args_service::RestartWorkerArgsService;
 use super::restart_worker_dispatch_service::RestartWorkerDispatchService;
 use super::*;
+use crate::rollout_storage::compressed_resume_guard::CompressedResumeGuard;
 use std::time::Duration;
 
 /// Recovery-only entry point. Uses the same verified pipeline as account switching.
 pub fn resume_thread_interactive(thread_id: Option<&str>) -> Result<(), String> {
     let _operation = crate::recovery::operation_lock()?;
+    if let Some(refusal) = thread_id.and_then(|tid| {
+        CompressedResumeGuard::refusal(&crate::storage::codex_home(), &clean_thread_id(tid))
+    }) {
+        return Err(refusal);
+    }
     let (targets, mode) = match thread_id {
         Some(tid) => (
             vec![clean_thread_id(tid)],
@@ -224,3 +230,7 @@ pub fn restart_and_recover(
     crate::recovery::arm_automation_cooldown()?;
     windows
 }
+
+#[cfg(test)]
+#[path = "recovery_command_service.test.rs"]
+mod tests;

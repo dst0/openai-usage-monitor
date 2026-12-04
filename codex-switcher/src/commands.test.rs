@@ -110,3 +110,13 @@ fn menu_bar_weekly_reset_flags_parse_within_range() {
     }
     assert!(parse(&["config", "--auto-reset-weekly-min-hours", "168"]).is_err());
 }
+
+/// `cxi sessions` is a read-only report: it takes no subcommand or flag that
+/// could be mistaken for a request to compress or restore rollouts.
+#[test]
+fn sessions_is_a_bare_read_only_command() {
+    assert!(matches!(parse(&["sessions"]), Ok(Some(Commands::Sessions))));
+    for extra in ["status", "compress", "decompress", "--dry-run"] {
+        assert!(parse(&["sessions", extra]).is_err(), "sessions {extra}");
+    }
+}
