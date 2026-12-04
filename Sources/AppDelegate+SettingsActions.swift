@@ -180,7 +180,7 @@ extension AppDelegate {
       if writeEndOwned { close(writeEnd) }
     }
     // A script that exits before reading all of its input must not kill the app.
-    _ = fcntl(writeEnd, F_SETNOSIGPIPE, 1)
+    guard fcntl(writeEnd, F_SETNOSIGPIPE, 1) == 0 else { return nil }
 
     var actions: posix_spawn_file_actions_t?
     var attributes: posix_spawnattr_t?
@@ -190,8 +190,18 @@ extension AppDelegate {
     defer { posix_spawnattr_destroy(&attributes) }
     // CLOEXEC_DEFAULT: the child gets only stdin, stdout and stderr, never the
     // app's other descriptors (including the pipe's write end).
-    let flags = Int16(POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT)
+    // SETSIGDEF/SETSIGMASK: the app's ignored or blocked signals must not make
+    // the script immune to the SIGTERM below.
+    let flags = Int16(
+      POSIX_SPAWN_SETPGROUP | POSIX_SPAWN_CLOEXEC_DEFAULT | POSIX_SPAWN_SETSIGDEF
+        | POSIX_SPAWN_SETSIGMASK)
+    var defaultSignals = sigset_t()
+    var emptyMask = sigset_t()
+    sigfillset(&defaultSignals)
+    sigemptyset(&emptyMask)
     guard posix_spawn_file_actions_adddup2(&actions, readEnd, STDIN_FILENO) == 0,
+      posix_spawnattr_setsigdefault(&attributes, &defaultSignals) == 0,
+      posix_spawnattr_setsigmask(&attributes, &emptyMask) == 0,
       posix_spawn_file_actions_addopen(&actions, STDOUT_FILENO, "/dev/null", O_WRONLY, 0) == 0,
       posix_spawn_file_actions_addopen(&actions, STDERR_FILENO, "/dev/null", O_WRONLY, 0) == 0,
       posix_spawnattr_setflags(&attributes, flags) == 0,
@@ -233,7 +243,10 @@ extension AppDelegate {
     while true {
       let reaped = waitpid(pid, &status, WNOHANG)
       if reaped == pid { break }
-      if reaped < 0 && errno != EINTR { return nil }
+      if reaped < 0 && errno != EINTR {
+        terminateProcessGroup(leader: pid)
+        return nil
+      }
       if Date() >= deadline {
         terminateProcessGroup(leader: pid)
         return nil
@@ -245,26 +258,27 @@ extension AppDelegate {
     return (status >> 8) & 0xff
   }
 
-  /// Ends every process in the group `leader` leads, reaps the leader, and
-  /// waits until no member is left. The leader stays an unreaped zombie until
-  /// both signals are sent, so its pid cannot be reused as another group's id.
+  /// Ends every process in the group `leader` leads and waits until none is
+  /// left. SIGTERM first, then SIGKILL after at most a second. The leader is
+  /// reaped only after SIGKILL is sent: until then its zombie keeps the group id
+  /// from being reused, so neither signal can reach an unrelated group.
   private static func terminateProcessGroup(leader: pid_t) {
     func groupExists() -> Bool { kill(-leader, 0) == 0 || errno == EPERM }
     kill(-leader, SIGTERM)
-    var reaped = false
     let graceDeadline = Date().addingTimeInterval(1)
     while Date() < graceDeadline {
-      var status: Int32 = 0
-      if !reaped && waitpid(leader, &status, WNOHANG) == leader { reaped = true }
-      if reaped && !groupExists() { return }
+      var info = siginfo_t()
+      // WNOWAIT: observe the leader's exit without reaping it.
+      if waitid(P_PID, id_t(leader), &info, WEXITED | WNOHANG | WNOWAIT) == 0 && info.si_pid == leader {
+        break
+      }
       usleep(10_000)
     }
     kill(-leader, SIGKILL)
     var status: Int32 = 0
-    while !reaped && waitpid(leader, &status, 0) < 0 && errno == EINTR {}
+    while waitpid(leader, &status, 0) < 0 && errno == EINTR {}
     let killDeadline = Date().addingTimeInterval(5)
     while groupExists() && Date() < killDeadline {
-      kill(-leader, SIGKILL)
       usleep(10_000)
     }
   }
