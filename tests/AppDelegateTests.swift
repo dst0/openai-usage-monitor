@@ -256,6 +256,11 @@ struct AppDelegateTestRunner {
     runAppDelegatePreferencesTests()
 
     // ====================================================================
+    // Test 4c: The menu checks the install lock before uninstalling
+    // ====================================================================
+    runUninstallLockCheckTests()
+
+    // ====================================================================
     // Test 4b: Launch at Login shows the login item macOS reports
     // ====================================================================
     runLaunchAtLoginTests()
@@ -2383,6 +2388,7 @@ struct AppDelegateTestRunner {
       "Sources/AppDelegate+AutoSwitch.swift",
       "Sources/AppDelegate+AutoReset.swift",
       "Sources/AppDelegate+SettingsActions.swift",
+      "Sources/AppDelegate+UninstallLockCheck.swift",
       "Sources/LaunchAtLoginMenuController.swift",
     ]
     for relPath in sourceFilesToCheck {

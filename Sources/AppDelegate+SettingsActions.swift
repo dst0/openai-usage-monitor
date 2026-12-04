@@ -127,6 +127,16 @@ extension AppDelegate {
         return
       }
 
+      // The detached uninstaller's output is discarded once the app quits, so a
+      // refusal because an installer holds the install lock (exit 75) would be
+      // silent. Ask first and stay open with an explanation instead.
+      if AppDelegate.bundledUninstallerExitStatus(script: script, arguments: ["--check-install-lock"])
+        == AppDelegate.uninstallInstallInProgressStatus
+      {
+        showAlert(title: L10n.uninstallTitle, message: L10n.uninstallInstallInProgress, style: .warning)
+        return
+      }
+
       let input = Pipe()
       let process = Process()
       process.executableURL = URL(fileURLWithPath: "/bin/bash")
