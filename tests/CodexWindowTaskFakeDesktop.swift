@@ -4,7 +4,7 @@ import Foundation
 /// A scripted Desktop for `WindowTaskSession`: windows with frames and
 /// selected tasks, keyboard focus, Desktop's most recently focused window
 /// (where a task link lands), File > New Window, and a pasteboard. It models
-/// the routing inspected in ChatGPT 26.924.22138 and 26.928.31416, not a live app.
+/// the routing inspected in ChatGPT 26.924.22138, 26.928.31416, and 26.1120.50957, not a live app.
 final class FakeDesktop: WindowTaskSessionSystem {
   typealias Window = Int
   var log: [String] = []

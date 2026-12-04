@@ -6,7 +6,7 @@ import Foundation
 /// Desktop sends a task link to its most recently focused primary window.
 /// File > New Window can create that window before it is keyed, so the helper
 /// focuses the unique new window before sending a link. The route and menu
-/// were statically inspected in ChatGPT 26.924.22138 and 26.928.31416. Each
+/// were statically inspected in ChatGPT 26.924.22138, 26.928.31416, and 26.1120.50957. Each
 /// link is sent only while Accessibility shows the target window focused,
 /// and the copied link of that window must equal the task before it counts.
 final class WindowTaskSession<System: WindowTaskSessionSystem> {

@@ -26,7 +26,9 @@ const ENTRY_FIELDS: [&str; 2] = ["command", "key"];
 /// entry binds the L key. This service accepts only such keymaps, refusing
 /// every entry that names Copy deeplink, puts any modifier combination on L
 /// in any chord step (or a key ChatGPT might translate to L), or does not
-/// have exactly ChatGPT's two fields and types.
+/// have exactly ChatGPT's two fields and types. ChatGPT 26.1120.50957 also
+/// allows `key: null` and an optional `version` field; both are refused here
+/// (fail closed) until that shape is re-inspected.
 pub(super) struct CopyDeeplinkKeymapService;
 
 impl CopyDeeplinkKeymapService {
