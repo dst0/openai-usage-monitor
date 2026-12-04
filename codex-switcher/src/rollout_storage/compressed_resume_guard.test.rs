@@ -1,5 +1,5 @@
 use super::CompressedResumeGuard;
-use crate::rollout_storage::test_rollout_home::TestRolloutHome;
+use crate::rollout_storage::test_rollout_home::{indexed_thread_count, TestRolloutHome};
 
 const DAY_DIR: &str = "sessions/2026/01/02";
 
@@ -63,5 +63,7 @@ fn a_malformed_id_never_reaches_the_index_query_or_the_walk() {
             "{id}"
         );
     }
+    // No ID above was run as SQL: the row is still there.
+    assert_eq!(indexed_thread_count(home.path()), "1");
     assert!(CompressedResumeGuard::refusal(home.path(), &thread).is_some());
 }

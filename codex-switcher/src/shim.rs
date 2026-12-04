@@ -9,9 +9,16 @@ use std::os::unix::process::CommandExt;
 use std::path::PathBuf;
 use std::process::Command;
 
+/// The arguments for the real Codex CLI when this process was started as the
+/// `codex` shim, else `None` (an ordinary `cxi`/`codex-mon` command line).
+pub fn shim_arguments(raw_args: &[String]) -> Option<&[String]> {
+    let (arg0, arguments) = raw_args.split_first()?;
+    invoked_as_codex(arg0).then_some(arguments)
+}
+
 /// Whether `argv[0]` names the `codex` shim. A shell passes the bare word
 /// for a PATH lookup, so the basename decides, not a `/codex` suffix.
-pub fn invoked_as_codex(arg0: &str) -> bool {
+fn invoked_as_codex(arg0: &str) -> bool {
     std::path::Path::new(arg0).file_name() == Some(std::ffi::OsStr::new("codex"))
 }
 

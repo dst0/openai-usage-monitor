@@ -46,21 +46,7 @@ impl TestRolloutHome {
 
     /// Records `rows` (thread ID, rollout path) in a new thread index.
     pub(crate) fn index_threads(&self, rows: &[(&str, &Path)]) {
-        let mut sql = String::from(
-            "CREATE TABLE threads (id TEXT PRIMARY KEY, archived INTEGER, thread_source TEXT, updated_at INTEGER, rollout_path TEXT);",
-        );
-        for (id, rollout) in rows {
-            sql.push_str(&format!(
-                "INSERT INTO threads VALUES ('{id}', 0, 'user', 0, '{}');",
-                rollout.display()
-            ));
-        }
-        let status = Command::new("/usr/bin/sqlite3")
-            .arg(self.path.join("state_5.sqlite"))
-            .arg(sql)
-            .status()
-            .expect("sqlite3 must start");
-        assert!(status.success(), "thread index fixture was not created");
+        index_threads_at(&self.path, rows);
     }
 
     /// Dates `path` `age` in the past.
@@ -78,6 +64,48 @@ impl Drop for TestRolloutHome {
     fn drop(&mut self) {
         let _ = std::fs::remove_dir_all(&self.path);
     }
+}
+
+/// Records `rows` (thread ID, rollout path) as unarchived user threads in a
+/// new thread index under `home`.
+pub(crate) fn index_threads_at(home: &Path, rows: &[(&str, &Path)]) {
+    let mut sql = String::from(
+        "CREATE TABLE threads (id TEXT PRIMARY KEY, archived INTEGER, thread_source TEXT, updated_at INTEGER, rollout_path TEXT);",
+    );
+    for (id, rollout) in rows {
+        sql.push_str(&format!(
+            "INSERT INTO threads VALUES ('{id}', 0, 'user', 0, '{}');",
+            rollout.display()
+        ));
+    }
+    let status = Command::new("/usr/bin/sqlite3")
+        .args(["-init", "/dev/null"])
+        .arg(home.join("state_5.sqlite"))
+        .arg(sql)
+        .status()
+        .expect("sqlite3 must start");
+    assert!(status.success(), "thread index fixture was not created");
+}
+
+/// How many rows the thread index under `home` holds.
+pub(crate) fn indexed_thread_count(home: &Path) -> String {
+    let output = Command::new("/usr/bin/sqlite3")
+        .args(["-init", "/dev/null", "-readonly"])
+        .arg(home.join("state_5.sqlite"))
+        .arg("SELECT count(*) FROM threads;")
+        .output()
+        .expect("sqlite3 must start");
+    String::from_utf8_lossy(&output.stdout).trim().to_string()
+}
+
+/// The sorted names of the entries directly in `directory`.
+pub(crate) fn entry_names(directory: &Path) -> Vec<String> {
+    let mut names: Vec<String> = std::fs::read_dir(directory)
+        .expect("directory must be listed")
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .collect();
+    names.sort();
+    names
 }
 
 /// Writes `bytes` to `<home>/<directory>/<name>` and returns the path.

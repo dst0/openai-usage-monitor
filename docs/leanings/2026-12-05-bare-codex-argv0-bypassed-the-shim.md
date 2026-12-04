@@ -9,7 +9,7 @@
     - **Outcome:** Worked.
     - **Why:** It covers the bare word, a full path, and a relative path, and still rejects `codex-mon`, `cxi`, and names that only contain the word.
 - **Root cause:** The check assumed `argv[0]` is a path. It is whatever the caller passed, and the earlier verification (see the 2026-09-26 bundled-CLI learning) used the full path.
-- **Resolution:** `shim::invoked_as_codex` decides by basename; `main` calls it.
+- **Resolution:** `shim::shim_arguments` decides by the basename of `argv[0]` and returns the arguments for the real CLI; `main` takes them from it.
 - **Verification:** `shim_invocation.test.rs`; the pull request's CI. The installed binary changes only after the next reinstall from `main`; check `codex --version` then.
 - **Prevention/follow-up:** After a reinstall, verify the shim the way a user starts it: the bare command from a new shell, not the full path.
 - **Reusable learning:** Decide multi-call behavior from the basename of `argv[0]`, and test the invocation spelling users type.

@@ -50,11 +50,8 @@ fn main() {
     }
 
     // Invoked as `codex` (by path or as a bare PATH command): run the shim.
-    if raw_args
-        .first()
-        .is_some_and(|arg0| shim::invoked_as_codex(arg0))
-    {
-        if let Err(e) = shim::run_codex_with_auto_switch(&raw_args[1..]) {
+    if let Some(codex_args) = shim::shim_arguments(&raw_args) {
+        if let Err(e) = shim::run_codex_with_auto_switch(codex_args) {
             eprintln!("[codex shim error] {}", e);
             std::process::exit(1);
         }

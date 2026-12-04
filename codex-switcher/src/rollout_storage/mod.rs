@@ -20,6 +20,3 @@ pub mod test_rollout_home;
 pub mod thread_rollout_location;
 pub mod thread_rollout_locator;
 pub mod zstd_frame_header;
-
-/// Codex keeps rollouts in these two roots of its home.
-pub const ROLLOUT_ROOTS: [&str; 2] = ["archived_sessions", "sessions"];

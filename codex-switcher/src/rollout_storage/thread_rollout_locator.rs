@@ -9,8 +9,9 @@ use std::time::SystemTime;
 /// The index path decides when it, or the compressed file beside it, exists:
 /// the directory walk runs only when neither does. Codex leaves the plain
 /// path in the index after it compresses a rollout, so without that rule
-/// every lookup of an idle thread walked the whole `sessions/` tree, and it
-/// could return another rollout whose name merely contains the thread ID.
+/// every lookup of an idle thread walked the whole `sessions/` tree. The walk
+/// takes only the thread's own files (`RolloutFileName::belongs_to`), never
+/// one whose name merely contains the thread ID, and follows no symlink.
 pub struct ThreadRolloutLocator;
 
 impl ThreadRolloutLocator {
@@ -24,8 +25,8 @@ impl ThreadRolloutLocator {
         Self::scan_sessions(&codex_home.join("sessions"), thread_id)
     }
 
-    /// Classifies the path the index names. Codex reads the plain file
-    /// first, so it wins when both forms exist.
+    /// Classifies the path the index names. The plain file is the one the
+    /// Monitor can read, so it wins when both forms exist.
     fn classify_indexed(indexed: &Path) -> ThreadRolloutLocation {
         let (plain, compressed) = match RolloutFileName::plain_sibling(indexed) {
             Some(plain) => (plain, indexed.to_path_buf()),
@@ -43,8 +44,8 @@ impl ThreadRolloutLocator {
         }
     }
 
-    /// The newest file under `sessions_dir` whose name contains the thread
-    /// ID: a plain rollout if there is one, else a compressed one.
+    /// The thread's newest plain rollout under `sessions_dir` if it has one,
+    /// else whether it has a compressed one.
     fn scan_sessions(sessions_dir: &Path, thread_id: &str) -> ThreadRolloutLocation {
         let mut plain = Vec::new();
         let mut compressed = Vec::new();
@@ -64,7 +65,10 @@ fn indexed_rollout_path(codex_home: &Path, thread_id: &str) -> Option<PathBuf> {
         return None;
     }
     let query = format!("SELECT rollout_path FROM threads WHERE id = '{thread_id}' LIMIT 1;");
+    // Read-only, so a lookup can never create or change the index, and
+    // without `~/.sqliterc`, whose output settings would garble the path.
     let output = Command::new("/usr/bin/sqlite3")
+        .args(["-init", "/dev/null", "-readonly", "-cmd", ".timeout 3000"])
         .arg(state_sqlite.to_str().unwrap_or(""))
         .arg(&query)
         .output()
@@ -86,21 +90,25 @@ fn collect_rollouts(
         return;
     };
     for entry in entries.flatten() {
-        let path = entry.path();
-        if path.is_dir() {
-            collect_rollouts(&path, thread_id, plain, compressed);
-            continue;
-        }
-        let Some(name) = path.file_name().and_then(|name| name.to_str()) else {
+        // The entry's own type: a symlink is neither followed nor taken.
+        let Ok(file_type) = entry.file_type() else {
             continue;
         };
-        if !name.contains(thread_id) {
+        if file_type.is_dir() {
+            collect_rollouts(&entry.path(), thread_id, plain, compressed);
             continue;
         }
-        if name.ends_with(".jsonl") {
-            plain.push(path);
-        } else if name.ends_with(".jsonl.zst") {
-            compressed.push(path);
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        if !file_type.is_file() || !RolloutFileName::belongs_to(name, thread_id) {
+            continue;
+        }
+        if name.ends_with(".zst") {
+            compressed.push(entry.path());
+        } else {
+            plain.push(entry.path());
         }
     }
 }

@@ -230,3 +230,7 @@ pub fn restart_and_recover(
     crate::recovery::arm_automation_cooldown()?;
     windows
 }
+
+#[cfg(test)]
+#[path = "recovery_command_service.test.rs"]
+mod tests;

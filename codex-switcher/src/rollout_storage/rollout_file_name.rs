@@ -44,7 +44,30 @@ impl RolloutFileName {
             .is_some_and(Self::is_plain)
     }
 
-    /// The compressed sibling Codex reads when the plain file is absent.
+    /// Whether the rollout basename `name`, in either form, is `thread_id`'s:
+    /// the thread's ID ends the name, or is followed by `_<rollout id>`. In a
+    /// reverted thread's name the thread comes first, so another thread's ID
+    /// after the underscore does not make the file this thread's.
+    pub fn belongs_to(name: &str, thread_id: &str) -> bool {
+        let Some(stem) = name
+            .strip_suffix(COMPRESSED_SUFFIX)
+            .unwrap_or(name)
+            .strip_suffix(PLAIN_SUFFIX)
+        else {
+            return false;
+        };
+        let ends_with_id = |text: &str| {
+            text.strip_suffix(thread_id)
+                .is_some_and(|before| before.is_empty() || before.ends_with('-'))
+        };
+        !thread_id.is_empty()
+            && (ends_with_id(stem)
+                || stem.rsplit_once('_').is_some_and(|(owner, rollout_id)| {
+                    !rollout_id.is_empty() && ends_with_id(owner)
+                }))
+    }
+
+    /// The path of the compressed form of the rollout at `plain`.
     pub fn compressed_path(plain: &Path) -> PathBuf {
         let mut name = plain.as_os_str().to_os_string();
         name.push(COMPRESSED_SUFFIX);

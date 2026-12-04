@@ -6,10 +6,10 @@
 - **Evidence:** Counts only, from a read-only listing of the live home on 2026-12-05 with Codex 0.173.0-alpha.4.1 (ChatGPT 26.1123.101703): 5,643 `rollout-*.jsonl.zst` files and 523 plain ones under `sessions/` and `archived_sessions/`; no plain rollout older than 7 days; rollouts last modified on 2026-11-27 were compressed on 2026-12-04; `.tmp/rollout-compression.lock` (a run marker with a PID and start time) was written the same evening. The installed `cxi` has no `sessions` command, so the Monitor did not create them. The first 2,173 compressed files date from 2026-10-15, one day after the snapshot. The bundled binary contains a `rollout_compression` worker with `skipped_not_cold`, `skipped_busy`, `skipped_changed`, and `materialize` outcomes, and no configuration key enables it in `config.toml`.
 - **Approaches tried:**
   - **Attempt:** Land the snapshot's compressor, scheduler, settings, and `zstd` dependency as designed.
-    - **Outcome:** Rejected.
+    - **Outcome:** Did not work.
     - **Why:** It duplicates what Desktop does at the same age, could only race Desktop's worker for the same files, adds a C dependency (`zstd-sys`) to the build, and breaks the rule that sessions are Desktop-owned and preserved by the Monitor.
   - **Attempt:** Keep `cxi sessions decompress <thread>` to restore a rollout in place for other tools.
-    - **Outcome:** Rejected.
+    - **Outcome:** Did not work.
     - **Why:** The restored file keeps its old modification time, so Desktop's next pass compresses it again; decoding a copy outside `~/.codex` serves the same need without touching Desktop state.
   - **Attempt:** Keep the parts that concern how the Monitor reads rollouts once Desktop compresses them, plus the unrelated `codex` shim fix found in the snapshot.
     - **Outcome:** Worked.

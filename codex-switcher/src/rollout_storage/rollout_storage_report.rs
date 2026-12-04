@@ -1,10 +1,12 @@
 use super::rollout_file_name::RolloutFileName;
 use super::zstd_frame_header::ZstdFrameHeader;
-use super::ROLLOUT_ROOTS;
 use std::fs::{DirEntry, OpenOptions};
 use std::io;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
+
+/// Codex keeps rollouts in these two roots of its home.
+const ROLLOUT_ROOTS: [&str; 2] = ["archived_sessions", "sessions"];
 
 /// How Codex's rollouts are stored right now: plain and compressed counts
 /// and sizes, and what the compressed ones held before compression.
@@ -77,22 +79,28 @@ impl RolloutStorageReport {
                 return;
             }
         };
+        // Sizes are data from the file system and the header, not measured
+        // lengths: a sparse file or a forged header must never overflow.
         if plain {
             self.plain_files += 1;
-            self.plain_bytes += len;
+            self.plain_bytes = self.plain_bytes.saturating_add(len);
             return;
         }
-        self.compressed_files += 1;
-        self.compressed_bytes += len;
-        match recorded_original_size(&entry.path()) {
-            Ok(Some(original)) => {
-                self.sized_files += 1;
-                self.sized_bytes += len;
-                // The header is data, not a measured length: never overflow.
-                self.original_bytes = self.original_bytes.saturating_add(original);
+        let original = match recorded_original_size(&entry.path()) {
+            Ok(original) => original,
+            // Codex restored or removed the file after its size was read.
+            Err(err) if err.kind() == io::ErrorKind::NotFound => return,
+            Err(_) => {
+                self.unreadable += 1;
+                None
             }
-            Ok(None) => {}
-            Err(_) => self.unreadable += 1,
+        };
+        self.compressed_files += 1;
+        self.compressed_bytes = self.compressed_bytes.saturating_add(len);
+        if let Some(original) = original {
+            self.sized_files += 1;
+            self.sized_bytes = self.sized_bytes.saturating_add(len);
+            self.original_bytes = self.original_bytes.saturating_add(original);
         }
     }
 

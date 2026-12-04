@@ -90,3 +90,52 @@ fn plain_sibling_needs_the_whole_jsonl_zst_suffix() {
         );
     }
 }
+
+#[test]
+fn a_rollout_belongs_to_the_thread_named_first() {
+    let plain = format!("rollout-2026-04-03T00-36-02-{THREAD}.jsonl");
+    let reverted = format!("rollout-2026-09-09T02-08-02-{THREAD}_{ROLLOUT}.jsonl");
+    for name in [
+        plain.clone(),
+        format!("{plain}.zst"),
+        reverted.clone(),
+        format!("{reverted}.zst"),
+        // Not canonical, but unambiguous: older tools wrote such names.
+        format!("rollout-{THREAD}.jsonl"),
+        format!("{THREAD}.jsonl"),
+        format!("rollout-2026-09-09T02-08-02-{THREAD}_{THREAD}.jsonl"),
+    ] {
+        assert!(RolloutFileName::belongs_to(&name, THREAD), "{name}");
+    }
+    // The second ID of a reverted thread's name is not its owner.
+    assert!(!RolloutFileName::belongs_to(&reverted, ROLLOUT));
+    assert!(!RolloutFileName::belongs_to(
+        &format!("{reverted}.zst"),
+        ROLLOUT
+    ));
+}
+
+#[test]
+fn a_name_that_only_contains_the_id_does_not_belong_to_the_thread() {
+    for name in [
+        format!("rollout-2026-04-03T00-36-02-{ROLLOUT}_{THREAD}.jsonl"),
+        format!("rollout-2026-04-03T00-36-02-{THREAD}-copy.jsonl"),
+        format!("rollout-2026-04-03T00-36-02-{THREAD}_.jsonl"),
+        format!("rollout-2026-04-03T00-36-02-x{THREAD}.jsonl"),
+        format!("rollout-2026-04-03T00-36-02-{THREAD}.json"),
+        format!("rollout-2026-04-03T00-36-02-{THREAD}.zst"),
+        format!("rollout-2026-04-03T00-36-02-{THREAD}.jsonl.gz"),
+        format!("rollout-2026-04-03T00-36-02-{THREAD}.jsonl.zst.tmp"),
+        format!("rollout-2026-04-03T00-36-02-{THREAD}"),
+        format!("rollout-2026-04-03T00-36-02-{}.jsonl", &THREAD[1..]),
+        ".jsonl".to_string(),
+        String::new(),
+    ] {
+        assert!(!RolloutFileName::belongs_to(&name, THREAD), "{name}");
+    }
+    // No ID owns everything, and a partial ID owns nothing.
+    let plain = format!("rollout-2026-04-03T00-36-02-{THREAD}.jsonl");
+    assert!(!RolloutFileName::belongs_to(&plain, ""));
+    assert!(!RolloutFileName::belongs_to(&plain, &THREAD[..35]));
+    assert!(!RolloutFileName::belongs_to("rollout-.jsonl", ""));
+}

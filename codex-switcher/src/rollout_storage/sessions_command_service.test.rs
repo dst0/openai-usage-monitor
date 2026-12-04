@@ -1,6 +1,8 @@
 use super::SessionsCommandService;
 use crate::rollout_storage::rollout_storage_report::RolloutStorageReport;
-use crate::rollout_storage::test_rollout_home::{compressed_fixture, write_under, TestRolloutHome};
+use crate::rollout_storage::test_rollout_home::{
+    compressed_fixture, entry_names, write_under, TestRolloutHome,
+};
 use crate::storage::test_codex_home::TestCodexHome;
 
 #[test]
@@ -33,10 +35,34 @@ fn status_reports_the_resolved_codex_home_and_changes_nothing() {
         ),
         before
     );
-    let mut entries: Vec<String> = std::fs::read_dir(home.path())
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
-        .collect();
-    entries.sort();
-    assert_eq!(entries, ["archived_sessions", "sessions"]);
+    assert_eq!(entry_names(home.path()), ["archived_sessions", "sessions"]);
+}
+
+#[test]
+fn the_printed_lines_are_the_report_of_the_given_home() {
+    let home = TestRolloutHome::new("sessions-lines");
+    let name = TestRolloutHome::rollout_name(&TestRolloutHome::thread_id(2));
+    home.write("sessions/2026/01/02", &name, &[b'x'; 2_048]);
+    home.write(
+        "archived_sessions",
+        &format!("{name}.zst"),
+        &compressed_fixture(4_096, 1_015),
+    );
+
+    assert_eq!(
+        SessionsCommandService::lines(home.path()),
+        [
+            "Plain rollouts:            1  2.0 KiB",
+            "Compressed rollouts:       1  1.0 KiB (4.0 KiB before compression)",
+            "Saved by compression:         3.0 KiB",
+        ]
+    );
+    // Another home is another report: the path decides, not process state.
+    assert_eq!(
+        SessionsCommandService::lines(&home.path().join("absent")),
+        [
+            "Plain rollouts:            0  0 B",
+            "Compressed rollouts:       0  0 B",
+        ]
+    );
 }

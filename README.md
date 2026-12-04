@@ -670,9 +670,9 @@ again. The Monitor never compresses, restores, or decodes a rollout, and has no
 setting for it. A task whose rollout is compressed has no bytes the Monitor can
 read by offset, so automatic recovery never targets it and `cxi resume <id>`
 refuses it with the `codex://threads/<id>` link to open instead. To read a
-compressed rollout with other tools, decode a copy elsewhere
-(`zstd -dc <file> > /tmp/copy.jsonl`) rather than changing files under
-`~/.codex`.
+compressed rollout with other tools, decode a copy into a private directory
+(`zstd -dc <file> > "$(mktemp -d)/copy.jsonl"`) rather than changing files
+under `~/.codex` or writing a transcript to the shared `/tmp`.
 
 ### 13. Open Interactive Documentation
 ```bash

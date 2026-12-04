@@ -1,4 +1,4 @@
-use super::{human, RolloutStorageReport};
+use super::{human, recorded_original_size, RolloutStorageReport};
 use crate::rollout_storage::test_rollout_home::{compressed_fixture, TestRolloutHome};
 
 fn rollout(n: u32) -> String {
@@ -183,6 +183,43 @@ fn an_unreadable_directory_is_reported_instead_of_silently_undercounting() {
 }
 
 #[test]
+fn a_compressed_rollout_that_cannot_be_opened_is_counted_and_reported() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = TestRolloutHome::new("report-unreadable-file");
+    let locked = home.write(
+        "sessions/2026/01/02",
+        &compressed(1),
+        &compressed_fixture(900, 21),
+    );
+    std::fs::set_permissions(&locked, std::fs::Permissions::from_mode(0o000)).unwrap();
+
+    let report = RolloutStorageReport::collect(home.path());
+
+    // Its size comes from the directory entry; only the header is unread.
+    assert_eq!((report.compressed_files, report.compressed_bytes), (1, 30));
+    assert_eq!((report.sized_files, report.original_bytes), (0, 0));
+    assert_eq!(report.unreadable, 1);
+}
+
+#[test]
+fn a_header_is_never_read_through_a_symlink_or_from_a_pipe() {
+    let home = TestRolloutHome::new("report-nofollow");
+    let real = home.write("elsewhere", &compressed(1), &compressed_fixture(900, 21));
+    assert_eq!(recorded_original_size(&real).unwrap(), Some(900));
+
+    // A file swapped for a symlink after the walk classified it.
+    let link = home.path().join("link.jsonl.zst");
+    std::os::unix::fs::symlink(&real, &link).unwrap();
+    assert!(recorded_original_size(&link).is_err());
+
+    // A FIFO with no writer is opened without waiting and yields no header.
+    let fifo = home.path().join("fifo.jsonl.zst");
+    let c_path = std::ffi::CString::new(fifo.to_str().unwrap()).unwrap();
+    assert_eq!(unsafe { libc::mkfifo(c_path.as_ptr(), 0o600) }, 0);
+    assert_eq!(recorded_original_size(&fifo).unwrap(), None);
+}
+
+#[test]
 fn a_home_without_rollouts_is_an_empty_report() {
     let home = TestRolloutHome::new("report-empty");
     let report = RolloutStorageReport::collect(&home.path().join("absent"));
@@ -202,6 +239,8 @@ fn human_sizes_use_binary_units() {
     assert_eq!(human(1023), "1023 B");
     assert_eq!(human(1024), "1.0 KiB");
     assert_eq!(human(1536), "1.5 KiB");
+    assert_eq!(human(1024 * 1024 - 1), "1024.0 KiB");
+    assert_eq!(human(3 * 1024 * 1024 + 512 * 1024), "3.5 MiB");
     assert_eq!(human(5 * 1024 * 1024 * 1024), "5.0 GiB");
     assert_eq!(human(u64::MAX), "16777216.0 TiB");
 }

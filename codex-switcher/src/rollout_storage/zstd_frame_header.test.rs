@@ -115,6 +115,18 @@ fn bytes_that_are_not_a_zstd_frame_have_no_size() {
 }
 
 #[test]
+fn the_unused_bit_and_the_checksum_flag_do_not_move_the_size() {
+    // Bit 4 is unused and bit 2 only announces a trailing checksum.
+    for descriptor in [0x30, 0x24, 0x34] {
+        assert_eq!(
+            ZstdFrameHeader::content_size(&frame(&[descriptor, 0x05])),
+            Some(5),
+            "{descriptor:#x}"
+        );
+    }
+}
+
+#[test]
 fn the_reserved_bit_is_refused_instead_of_guessed() {
     assert_eq!(ZstdFrameHeader::content_size(&frame(&[0x28, 0x05])), None);
     assert_eq!(
