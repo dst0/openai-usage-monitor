@@ -67,3 +67,46 @@ fn active_auth_reader_rejects_world_readable_credentials() {
     assert!(read_active_auth_json().is_err());
     drop(env);
 }
+
+/// A missing `auth.json` is a normal signed-out state and must not look like
+/// an unsafe file in the logs.
+#[test]
+fn active_auth_reader_reports_a_missing_file_distinctly() {
+    let env = TestEnv::new("auth_read_missing");
+    let result = read_active_auth_json();
+    drop(env);
+    assert_eq!(result, Err("Active credential file is missing".into()));
+}
+
+/// The cause is the errno name only: never the path or any file content.
+#[test]
+fn active_auth_reader_names_the_cause_of_an_unsafe_open() {
+    let env = TestEnv::new("auth_read_unsafe_cause");
+    let victim = env.home().join("synthetic-victim.json");
+    std::fs::write(&victim, b"{}").unwrap();
+    symlink(&victim, crate::storage::auth_json_path()).unwrap();
+    let result = read_active_auth_json();
+    drop(env);
+    assert_eq!(
+        result,
+        Err("Active credential file could not be opened safely (ELOOP)".into())
+    );
+}
+
+/// A dangling symlink is never an absent file: it must not read as the
+/// signed-out state.
+#[test]
+fn active_auth_reader_reports_a_dangling_symlink_as_unsafe_not_missing() {
+    let env = TestEnv::new("auth_read_dangling");
+    symlink(
+        env.home().join("synthetic-absent-target.json"),
+        crate::storage::auth_json_path(),
+    )
+    .unwrap();
+    let result = read_active_auth_json();
+    drop(env);
+    assert_eq!(
+        result,
+        Err("Active credential file could not be opened safely (ELOOP)".into())
+    );
+}

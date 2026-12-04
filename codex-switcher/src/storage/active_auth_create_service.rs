@@ -1,3 +1,4 @@
+use super::io_failure_cause::IoFailureCause;
 use super::{acquire_switcher_lock, auth_json_path};
 use crate::models::AuthJson;
 use std::fs::{self, OpenOptions};
@@ -21,7 +22,12 @@ impl ActiveAuthCreateService {
                 return Err("Active credential file appeared before first switch commit".into())
             }
             Err(error) if error.kind() == ErrorKind::NotFound => {}
-            Err(_) => return Err("Active credential presence could not be checked".into()),
+            Err(error) => {
+                return Err(IoFailureCause::describe(
+                    "Active credential presence could not be checked",
+                    &error,
+                ))
+            }
         }
         let mut nonce = [0u8; 8];
         getrandom::getrandom(&mut nonce)
@@ -41,20 +47,38 @@ impl ActiveAuthCreateService {
                 .custom_flags(libc::O_NOFOLLOW)
                 .mode(0o600)
                 .open(&temp_path)
-                .map_err(|_| "Temporary credential file could not be created".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe(
+                        "Temporary credential file could not be created",
+                        &error,
+                    )
+                })?;
             created = true;
             staged
                 .write_all(&content)
                 .and_then(|_| staged.sync_all())
-                .map_err(|_| "Temporary credential file could not be saved".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe("Temporary credential file could not be saved", &error)
+                })?;
             staged
                 .set_permissions(fs::Permissions::from_mode(0o600))
-                .map_err(|_| "Temporary credential permissions could not be set".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe(
+                        "Temporary credential permissions could not be set",
+                        &error,
+                    )
+                })?;
             if shared_auth_active()? {
                 return Err("Shared credentials became active before first switch commit".into());
             }
-            fs::hard_link(&temp_path, &path).map_err(|_| {
-                "Active credential file appeared before first switch commit".to_string()
+            fs::hard_link(&temp_path, &path).map_err(|error| match error.kind() {
+                std::io::ErrorKind::AlreadyExists => {
+                    "Active credential file appeared before first switch commit".to_string()
+                }
+                _ => IoFailureCause::describe(
+                    "Active credential file could not be linked before first switch commit",
+                    &error,
+                ),
             })
         })();
         if created {
@@ -63,3 +87,7 @@ impl ActiveAuthCreateService {
         result
     }
 }
+
+#[cfg(test)]
+#[path = "active_auth_create_service.test.rs"]
+mod tests;

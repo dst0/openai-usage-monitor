@@ -1,3 +1,4 @@
+use crate::storage::io_failure_cause::IoFailureCause;
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, File, OpenOptions};
@@ -60,11 +61,16 @@ impl DistributionJournal {
         {
             Ok(file) => file,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(_) => return Err("Distribution journal could not be opened safely".into()),
+            Err(error) => {
+                return Err(IoFailureCause::describe(
+                    "Distribution journal could not be opened safely",
+                    &error,
+                ))
+            }
         };
-        let opened = file
-            .metadata()
-            .map_err(|_| "Distribution journal metadata is unavailable".to_string())?;
+        let opened = file.metadata().map_err(|error| {
+            IoFailureCause::describe("Distribution journal metadata is unavailable", &error)
+        })?;
         validate_private_file(&opened)?;
         if opened.len() > MAX_JOURNAL_BYTES {
             return Err("Distribution journal is oversized".into());
@@ -73,12 +79,15 @@ impl DistributionJournal {
         Read::by_ref(&mut file)
             .take(MAX_JOURNAL_BYTES + 1)
             .read_to_end(&mut content)
-            .map_err(|_| "Distribution journal could not be read".to_string())?;
+            .map_err(|error| {
+                IoFailureCause::describe("Distribution journal could not be read", &error)
+            })?;
         if content.len() as u64 > MAX_JOURNAL_BYTES {
             return Err("Distribution journal is oversized".into());
         }
-        let named = fs::symlink_metadata(&path)
-            .map_err(|_| "Distribution journal changed during read".to_string())?;
+        let named = fs::symlink_metadata(&path).map_err(|error| {
+            IoFailureCause::describe("Distribution journal changed during read", &error)
+        })?;
         validate_private_file(&named)?;
         if named.dev() != opened.dev() || named.ino() != opened.ino() {
             return Err("Distribution journal changed during read".into());
@@ -89,7 +98,9 @@ impl DistributionJournal {
     }
 
     pub fn save(&self, home: &Path) -> Result<(), String> {
-        fs::create_dir_all(home).map_err(|_| "Distribution journal directory is unavailable")?;
+        fs::create_dir_all(home).map_err(|error| {
+            IoFailureCause::describe("Distribution journal directory is unavailable", &error)
+        })?;
         let path = Self::journal_path(home);
         let previous = checked_named_file(&path)?;
         let data = serde_json::to_vec_pretty(self)
@@ -113,26 +124,50 @@ impl DistributionJournal {
                 .custom_flags(libc::O_NOFOLLOW)
                 .mode(0o600)
                 .open(&tmp)
-                .map_err(|_| {
-                    "Distribution journal staging file could not be created".to_string()
+                .map_err(|error| {
+                    IoFailureCause::describe(
+                        "Distribution journal staging file could not be created",
+                        &error,
+                    )
                 })?;
-            let created = file
-                .metadata()
-                .map_err(|_| "Distribution journal staging identity is unavailable".to_string())?;
+            let created = file.metadata().map_err(|error| {
+                IoFailureCause::describe(
+                    "Distribution journal staging identity is unavailable",
+                    &error,
+                )
+            })?;
             temporary_identity = Some((created.dev(), created.ino()));
             file.write_all(&data)
                 .and_then(|_| file.sync_all())
-                .map_err(|_| "Distribution journal staging file could not be saved".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe(
+                        "Distribution journal staging file could not be saved",
+                        &error,
+                    )
+                })?;
             file.set_permissions(fs::Permissions::from_mode(0o600))
-                .map_err(|_| "Distribution journal staging mode could not be set".to_string())?;
-            file.sync_all()
-                .map_err(|_| "Distribution journal staging file could not be saved".to_string())?;
-            let staged = file
-                .metadata()
-                .map_err(|_| "Distribution journal staging identity is unavailable".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe(
+                        "Distribution journal staging mode could not be set",
+                        &error,
+                    )
+                })?;
+            file.sync_all().map_err(|error| {
+                IoFailureCause::describe(
+                    "Distribution journal staging file could not be saved",
+                    &error,
+                )
+            })?;
+            let staged = file.metadata().map_err(|error| {
+                IoFailureCause::describe(
+                    "Distribution journal staging identity is unavailable",
+                    &error,
+                )
+            })?;
             drop(file);
-            let named_stage = fs::symlink_metadata(&tmp)
-                .map_err(|_| "Distribution journal staging identity changed".to_string())?;
+            let named_stage = fs::symlink_metadata(&tmp).map_err(|error| {
+                IoFailureCause::describe("Distribution journal staging identity changed", &error)
+            })?;
             validate_private_file(&named_stage)?;
             if named_stage.dev() != staged.dev() || named_stage.ino() != staged.ino() {
                 return Err("Distribution journal staging identity changed".into());
@@ -140,11 +175,14 @@ impl DistributionJournal {
             if checked_named_file(&path)? != previous {
                 return Err("Distribution journal changed before replacement".into());
             }
-            fs::rename(&tmp, &path)
-                .map_err(|_| "Distribution journal replacement failed".to_string())?;
+            fs::rename(&tmp, &path).map_err(|error| {
+                IoFailureCause::describe("Distribution journal replacement failed", &error)
+            })?;
             File::open(home)
                 .and_then(|directory| directory.sync_all())
-                .map_err(|_| "Distribution journal directory sync failed".to_string())?;
+                .map_err(|error| {
+                    IoFailureCause::describe("Distribution journal directory sync failed", &error)
+                })?;
             Ok(())
         })();
         if result.is_err() {
@@ -171,9 +209,14 @@ impl DistributionJournal {
         match fs::remove_file(path) {
             Ok(()) => File::open(home)
                 .and_then(|directory| directory.sync_all())
-                .map_err(|_| "Distribution journal directory sync failed".into()),
+                .map_err(|error| {
+                    IoFailureCause::describe("Distribution journal directory sync failed", &error)
+                }),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-            Err(_) => Err("Distribution journal could not be cleared".into()),
+            Err(error) => Err(IoFailureCause::describe(
+                "Distribution journal could not be cleared",
+                &error,
+            )),
         }
     }
 
@@ -216,7 +259,10 @@ fn checked_named_file(path: &Path) -> Result<Option<(u64, u64)>, String> {
             Ok(Some((metadata.dev(), metadata.ino())))
         }
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(_) => Err("Distribution journal path could not be inspected".into()),
+        Err(error) => Err(IoFailureCause::describe(
+            "Distribution journal path could not be inspected",
+            &error,
+        )),
     }
 }
 

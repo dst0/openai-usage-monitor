@@ -8,7 +8,6 @@ use super::distribution_journal_gate_service::DistributionJournalGateService;
 use super::distribution_outcome::DistributionOutcome;
 use super::distribution_request::DistributionRequest;
 use super::distribution_transaction_service::DistributionTransactionService;
-use super::log_redaction_service::LogRedactionService;
 use super::system_app_lifecycle::SystemAppLifecycle;
 use crate::storage;
 use chrono::Utc;
@@ -191,13 +190,7 @@ impl DistributionCoordinator {
             &op_id,
             trigger_str,
             &request.reason,
-            &format!(
-                "app_target={} cli_target={} restart_required={} candidates=[{}]",
-                account_ref(plan.target_app_id.as_deref()),
-                account_ref(plan.target_cli_id.as_deref()),
-                plan.restart_required,
-                plan.candidate_summary()
-            ),
+            &plan.decision_log_detail(),
         );
 
         if !plan.has_changes() && !request.force_restart {
@@ -215,11 +208,7 @@ impl DistributionCoordinator {
         }
 
         if request.dry_run {
-            let msg = format!(
-                "Dry run completed: app_target={}, cli_target={}",
-                account_ref(plan.target_app_id.as_deref()),
-                account_ref(plan.target_cli_id.as_deref())
-            );
+            let msg = plan.dry_run_log_message();
             self.logger
                 .log_action(&op_id, "DRY_RUN", trigger_str, &request.reason, &msg);
             return Ok(DistributionOutcome::no_action(
@@ -282,10 +271,4 @@ fn hex_encode(bytes: &[u8]) -> String {
         s.push_str(&format!("{:02x}", b));
     }
     s
-}
-
-fn account_ref(account_id: Option<&str>) -> String {
-    account_id
-        .map(|value| LogRedactionService::sanitize_field("account_id", value))
-        .unwrap_or_else(|| "none".to_string())
 }

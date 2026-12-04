@@ -55,6 +55,11 @@
   members after quoted secrets, reject malformed unquoted punctuation, cache
   trusted boundaries, and bound total suffix scanning. Scan wrapped tokens and every
   identifier in list-valued diagnostics rather than stopping at the first match.
+  An unquoted sensitive value (such as `account_ref=`) has no provable end, so
+  the redactor hides it and the rest of the line. A log call site must write at
+  most one such field, after the percentages, counts, reasons, and error text an
+  operator needs (an already-opaque reference may use a non-sensitive key such as
+  `app_ref`), and a test must pass the real line through `sanitize_text`.
 - `scripts/uninstall.sh --dry-run` previews cleanup. The confirmed uninstall
   removes the Monitor footprint, launch items, helper, notifier, skills, logs,
   and runtime state while preserving Desktop-owned `auth.json`, databases,
