@@ -2388,6 +2388,7 @@ struct AppDelegateTestRunner {
       "Sources/AppDelegate+AutoSwitch.swift",
       "Sources/AppDelegate+AutoReset.swift",
       "Sources/AppDelegate+SettingsActions.swift",
+      "Sources/AppDelegate+UninstallLockCheck.swift",
       "Sources/LaunchAtLoginMenuController.swift",
     ]
     for relPath in sourceFilesToCheck {

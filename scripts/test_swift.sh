@@ -75,6 +75,7 @@ swiftc -parse-as-library \
     Sources/AppDelegate+AutoSwitch.swift \
     Sources/AppDelegate+AutoReset.swift \
     Sources/AppDelegate+SettingsActions.swift \
+    Sources/AppDelegate+UninstallLockCheck.swift \
     Sources/AppDelegate+WindowBounds.swift \
     tests/TestPreferencesSuite.swift \
     tests/TestCodexHome.swift \
