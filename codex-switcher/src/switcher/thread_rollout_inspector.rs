@@ -1,70 +1,23 @@
 use super::ThreadRolloutState;
-use std::process::Command;
+use crate::rollout_storage::thread_rollout_location::ThreadRolloutLocation;
+use crate::rollout_storage::thread_rollout_locator::ThreadRolloutLocator;
 
 /// A quota failure is eligible for an automatic reset only briefly after it
 /// happened. Older failed turns may have been intentionally abandoned and
 /// must never spend a reset credit.
 pub const RECENT_QUOTA_WINDOW_SECS: i64 = 4 * 3600;
+
+/// The thread's plain rollout, the only form the Monitor reads. A rollout
+/// Codex has compressed is reported as absent, so its thread has no readable
+/// state and is never a recovery target.
 pub fn find_thread_rollout_path(
     codex_home: &std::path::Path,
     thread_id: &str,
 ) -> Option<std::path::PathBuf> {
-    let state_sqlite = codex_home.join("state_5.sqlite");
-    if state_sqlite.exists() {
-        let query = format!(
-            "SELECT rollout_path FROM threads WHERE id = '{}' LIMIT 1;",
-            thread_id
-        );
-        if let Ok(output) = Command::new("/usr/bin/sqlite3")
-            .arg(state_sqlite.to_str().unwrap_or(""))
-            .arg(&query)
-            .output()
-        {
-            if output.status.success() {
-                let p_str = String::from_utf8_lossy(&output.stdout).trim().to_string();
-                if !p_str.is_empty() && std::path::Path::new(&p_str).exists() {
-                    return Some(std::path::PathBuf::from(p_str));
-                }
-            }
-        }
+    match ThreadRolloutLocator::locate(codex_home, thread_id) {
+        ThreadRolloutLocation::Plain(path) => Some(path),
+        ThreadRolloutLocation::Compressed | ThreadRolloutLocation::Missing => None,
     }
-
-    let sessions_dir = codex_home.join("sessions");
-    let mut candidates: Vec<std::path::PathBuf> = Vec::new();
-
-    fn scan_sessions(
-        dir: &std::path::Path,
-        thread_id: &str,
-        matches: &mut Vec<std::path::PathBuf>,
-    ) {
-        if let Ok(entries) = std::fs::read_dir(dir) {
-            for entry in entries.flatten() {
-                let p = entry.path();
-                if p.is_dir() {
-                    scan_sessions(&p, thread_id, matches);
-                } else if let Some(name) = p.file_name().and_then(|n| n.to_str()) {
-                    if name.contains(thread_id) && name.ends_with(".jsonl") {
-                        matches.push(p);
-                    }
-                }
-            }
-        }
-    }
-
-    scan_sessions(&sessions_dir, thread_id, &mut candidates);
-    candidates.sort_by(|a, b| {
-        let m_a = a
-            .metadata()
-            .and_then(|m| m.modified())
-            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-        let m_b = b
-            .metadata()
-            .and_then(|m| m.modified())
-            .unwrap_or(std::time::SystemTime::UNIX_EPOCH);
-        m_b.cmp(&m_a)
-    });
-
-    candidates.into_iter().next()
 }
 
 /// Reads lines from the tail of a rollout file without reading the whole file into memory.

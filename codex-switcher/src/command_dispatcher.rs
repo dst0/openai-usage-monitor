@@ -3,6 +3,7 @@ use crate::commands::Commands;
 use crate::desktop_command_service::DesktopCommandService;
 use crate::help_service::HelpService;
 use crate::log_command_service::LogCommandService;
+use crate::rollout_storage::sessions_command_service::SessionsCommandService;
 use crate::status_table_service::StatusTableService;
 use crate::switch_command_service::SwitchCommandService;
 use crate::{daemon, recovery, setup, shim, switcher};
@@ -71,6 +72,7 @@ impl CommandDispatcher {
                 preserve_window_bounds,
             ),
             Some(Commands::Window { action }) => DesktopCommandService::window(action),
+            Some(Commands::Sessions) => SessionsCommandService::status(),
             Some(Commands::SetMultiplier {
                 account,
                 multiplier,

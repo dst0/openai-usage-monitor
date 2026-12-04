@@ -181,6 +181,8 @@ pub(super) enum Commands {
         #[command(subcommand)]
         action: Option<WindowAction>,
     },
+    /// Show how Codex stores session rollouts: plain and compressed counts, sizes and space saved
+    Sessions,
     /// Diagnose the Desktop-owned recovery transport without changing a task
     #[command(hide = true)]
     RecoveryPreflight,

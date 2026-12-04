@@ -2,7 +2,7 @@
 
 - Project: OpenAI Codex Usage Monitor & Account Switcher
 - CLI Commands: `cxi` / `codex-mon`
-- CLI Wrapper / Shim: `~/.local/bin/codex` -> `cxi wrap`
+- CLI Wrapper / Shim: `~/.local/bin/codex` -> `cxi wrap` (chosen by the basename of `argv[0]`, so both `~/.local/bin/codex` and a bare `codex` from `PATH` run the shim)
 - Quota API Endpoint: `https://chatgpt.com/backend-api/wham/usage`
 - OAuth Refresh Endpoint: `https://auth.openai.com/oauth/token` (Client ID: `app_EMoamEEZ73f0CkXaXp7hrann`)
 - Native App: `/Applications/Codex Monitor.app` when writable, otherwise `~/Applications/Codex Monitor.app` (the installer may also leave a symlink at the latter path).
@@ -661,13 +661,15 @@ Verify the exact built app signature and running process after installation.
 - `~/.codex/ipc/` and `~/.codex/app-server-daemon/`: Official Codex Desktop IPC and app-server runtime state (preserved by the Monitor uninstaller).
 - `~/.codex/thread-writer-locks/`: Active flock files held by Codex worker threads.
 - `~/.codex/state_5.sqlite`: Thread metadata database used by the thread detection engine.
+- `~/.codex/sessions/` and `~/.codex/archived_sessions/`: Desktop-owned session rollouts. Codex replaces a rollout that has not changed for about a week with `rollout-*.jsonl.zst`; `state_5.sqlite` keeps naming the plain path of an unarchived thread, and a task that continues is written as a plain file again. The Monitor reads plain rollouts only and never writes either form.
 
 ## Core CLI Commands
 - `cxi status`: Check quota table across all accounts (`5H SPRINT`, `7D LIMIT`, `PLAN (MULT)`, `CREDITS`).
 - `cxi switch <account>`: Switch active account (automatically recovers eligible quota-blocked or restart-captured turns; ambiguous active turns are not dispatched by discovery-only recovery). `--restore-window-tasks` captures each ChatGPT window's task before the restart and reopens it afterwards (focuses windows, uses the clipboard; unverified live).
 - `cxi restart [--restore-window-tasks]`: Restart Desktop and verify recovery without changing accounts; the flag works as for `cxi switch`.
 - `cxi window probe-tasks --allow-focus-and-clipboard` / `cxi window rehearse-task-restore --allow-focus-and-clipboard`: explicit diagnostics for the window-to-task mapping and for the restore steps; neither restarts Desktop.
-- `cxi resume [thread-id]`: Resume an eligible quota-blocked or restart-captured thread through the Desktop owner's same-user IPC channel. Accessibility is used only for recovery visibility/banner verification, not to dispatch the turn.
+- `cxi resume [thread-id]`: Resume an eligible quota-blocked or restart-captured thread through the Desktop owner's same-user IPC channel. Accessibility is used only for recovery visibility/banner verification, not to dispatch the turn. An explicit ID whose rollout Codex has compressed is refused before Desktop is launched or anything is sent.
+- `cxi sessions`: Read-only report of plain (`rollout-*.jsonl`) and compressed (`rollout-*.jsonl.zst`) session rollouts under `sessions/` and `archived_sessions/`: counts, sizes, and the space saved, from file sizes and zstd frame headers. Codex compresses and restores rollouts itself; the Monitor never does.
 - `cxi config`: Inspect and configure auto-switch modes (`--auto-switch-enabled`, `--auto-switch-business-only`, `--auto-switch-business-priority`, `--restart-app-on-switch`, `--preserve-window-bounds`). The Menu Bar's `⚙️ Auto-Switch Settings` submenu runs these same flags.
 - `cxi set-multiplier <account> <val>`: Set custom quota multiplier override (e.g. 20 for Pro 20x).
 - `cxi reset-multiplier <account>`: Reset multiplier back to auto-detected default.

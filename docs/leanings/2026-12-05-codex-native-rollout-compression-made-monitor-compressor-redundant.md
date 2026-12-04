@@ -1,0 +1,22 @@
+# 2026-12-05 — Codex's own rollout compression made the parked Monitor compressor redundant
+
+- **Status:** Resolved
+- **Task/context:** Finish and land a parked snapshot (uncommitted work from 2026-10-14, about 2,770 lines in 51 files) that added zstd compression of cold Codex session rollouts to the Monitor: a compressor, a scanner, a daily daemon scheduler, `cxi sessions compress|decompress|status`, two settings, and a `zstd` dependency.
+- **Unexpected observation or failure:** The feature had nothing left to do. The installed Codex already compresses cold rollouts by itself, so a Monitor pass over the live home would find no candidates, while adding a second writer over Desktop-owned files.
+- **Evidence:** Counts only, from a read-only listing of the live home on 2026-12-05 with Codex 0.173.0-alpha.4.1 (ChatGPT 26.1123.101703): 5,643 `rollout-*.jsonl.zst` files and 523 plain ones under `sessions/` and `archived_sessions/`; no plain rollout older than 7 days; rollouts last modified on 2026-11-27 were compressed on 2026-12-04; `.tmp/rollout-compression.lock` (a run marker with a PID and start time) was written the same evening. The installed `cxi` has no `sessions` command, so the Monitor did not create them. The first 2,173 compressed files date from 2026-10-15, one day after the snapshot. The bundled binary contains a `rollout_compression` worker with `skipped_not_cold`, `skipped_busy`, `skipped_changed`, and `materialize` outcomes, and no configuration key enables it in `config.toml`.
+- **Approaches tried:**
+  - **Attempt:** Land the snapshot's compressor, scheduler, settings, and `zstd` dependency as designed.
+    - **Outcome:** Rejected.
+    - **Why:** It duplicates what Desktop does at the same age, could only race Desktop's worker for the same files, adds a C dependency (`zstd-sys`) to the build, and breaks the rule that sessions are Desktop-owned and preserved by the Monitor.
+  - **Attempt:** Keep `cxi sessions decompress <thread>` to restore a rollout in place for other tools.
+    - **Outcome:** Rejected.
+    - **Why:** The restored file keeps its old modification time, so Desktop's next pass compresses it again; decoding a copy outside `~/.codex` serves the same need without touching Desktop state.
+  - **Attempt:** Keep the parts that concern how the Monitor reads rollouts once Desktop compresses them, plus the unrelated `codex` shim fix found in the snapshot.
+    - **Outcome:** Worked.
+    - **Why:** They fix behavior on `main` regardless of who compresses. See the two linked learnings.
+- **Root cause:** The snapshot was written against Codex 0.160, whose compressor was not yet active on this device; an upstream release enabled it the day after the work was parked, and nobody re-checked the premise while the branch waited.
+- **Resolution:** The compressor, scanner, scheduler, launcher, materializer, codec, locks, staging, settings, config flags, and the `zstd` dependency were dropped. `cxi sessions` remains as a read-only storage report that parses the zstd frame header itself, and the rollout lookup learned about the compressed form.
+- **Verification:** The counts above; `codex-switcher/src/rollout_storage/` tests; the pull request's CI.
+- **Prevention/follow-up:** Before finishing parked work that maintains another program's files, check on a live installation whether that program now does the job itself. `AGENTS.md` ("Compressed rollouts") records that the Monitor must not compress, restore, or decode rollouts.
+- **Reusable learning:** A parked feature's premise ages. Re-measure the live system before porting the code, and keep only what still fixes an observable problem.
+- **References:** `codex-switcher/src/rollout_storage/mod.rs`, `AGENTS.md`, `README.md` ("Inspect Session Storage"), `2026-12-05-thread-index-keeps-plain-path-after-codex-compresses-rollout.md`, `2026-12-05-bare-codex-argv0-bypassed-the-shim.md`.
