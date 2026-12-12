@@ -13,11 +13,14 @@ mod deferred_mount_banner_service;
 mod deferred_recovery_service;
 mod desktop_account_binding_service;
 mod desktop_ipc;
+mod desktop_ipc_readiness_service;
+mod desktop_ipc_router_gate;
 mod dispatch_identity_checks;
 mod dispatch_mark_error;
 mod evidence;
 mod foreground_checkpoint_service;
 mod ipc_call_error;
+mod ipc_connect_failure;
 mod ipc_protocol;
 mod ipc_read_error;
 mod ipc_response_reader;
@@ -49,6 +52,7 @@ mod restart_checkpoint_service;
 mod running_desktop_banner;
 mod stored_manifest;
 mod target_dispatch;
+mod target_failure_policy;
 #[cfg(test)]
 mod test_desktop_router;
 #[cfg(test)]
@@ -65,7 +69,8 @@ pub(crate) use automation_guard::{
 };
 pub use automation_guard::{claim_restart_operation, operation_lock};
 pub(crate) use deferred_recovery_service::DeferredRecoveryService;
-use desktop_ipc::DesktopIpc;
+use desktop_ipc_readiness_service::DesktopIpcReadinessService;
+use desktop_ipc_router_gate::DesktopIpcRouterGate;
 pub use manifest_store::{load_ownerless_pending, load_pending};
 pub(crate) use recovery_banner::RecoveryBanner;
 pub(crate) use recovery_manifest_snapshot::RecoveryManifestSnapshot;
@@ -73,7 +78,6 @@ pub(crate) use recovery_mode::RecoveryMode;
 pub use recovery_service::recover_threads;
 pub(crate) use recovery_service::recover_threads_with_banner;
 pub use restart_checkpoint_service::save_pending;
-use std::time::Duration;
 pub(crate) use window_capture::save_desktop_window_bounds;
 pub use window_capture::{
     get_active_desktop_window_bounds, get_saved_desktop_window_bounds,
@@ -81,18 +85,25 @@ pub use window_capture::{
 };
 pub(crate) use window_restore::{restore_desktop_window_bounds, verify_desktop_stable};
 /// Fail closed before stopping Codex by handshaking its same-user IPC router.
+/// A Desktop build without a router is reported at once by name.
 pub(crate) fn preflight_desktop_dispatch() -> Result<(), String> {
-    let client = DesktopIpc::connect_with_retry(Duration::from_secs(30))?;
-    drop(client);
-    crate::runtime_print!("RECOVERY_CHANNEL_CONFIRMED transport=desktop_ipc");
-    Ok(())
+    DesktopIpcReadinessService::new(&DesktopIpcRouterGate::live())
+        .preflight_dispatch(desktop_ipc_readiness_service::PREFLIGHT_TIMEOUT)
+}
+
+/// Before a restart that only restores window tasks: the router must answer,
+/// or the Desktop build must have none, so the restore will not wait for it.
+pub(crate) fn preflight_window_task_restore() -> Result<(), String> {
+    DesktopIpcReadinessService::new(&DesktopIpcRouterGate::live())
+        .preflight_window_restore(desktop_ipc_readiness_service::PREFLIGHT_TIMEOUT)
 }
 
 /// Waits, like recovery does, until a relaunched Desktop's IPC router
 /// answers; a task link sent earlier can be dropped before the thread loads.
+/// Returns at once, logged, on a Desktop build that has no router.
 pub(crate) fn wait_for_desktop_ipc() -> Result<(), String> {
-    drop(DesktopIpc::connect_with_retry(Duration::from_secs(90))?);
-    Ok(())
+    DesktopIpcReadinessService::new(&DesktopIpcRouterGate::live())
+        .wait_for_window_restore(desktop_ipc_readiness_service::RELAUNCH_TIMEOUT)
 }
 
 #[cfg(test)]
@@ -107,6 +118,12 @@ mod checkpoint_scan_registry_tests;
 #[cfg(test)]
 #[path = "recovery/deferred_recovery.test.rs"]
 mod deferred_recovery_tests;
+#[cfg(test)]
+#[path = "recovery/desktop_ipc_readiness_service.test.rs"]
+mod desktop_ipc_readiness_service_tests;
+#[cfg(test)]
+#[path = "recovery/desktop_ipc_router_gate.test.rs"]
+mod desktop_ipc_router_gate_tests;
 #[cfg(test)]
 #[path = "recovery/dispatch_marker_binding.test.rs"]
 mod dispatch_marker_binding_tests;

@@ -23,6 +23,13 @@ same-user IPC client: it connects to `~/.codex/ipc/ipc.sock`, discovers the
 Desktop window that owns a task, and routes `thread-follower-start-turn` or
 queued-follow-up requests to that owner. The Desktop-owned app-server remains
 the only thread writer; the Monitor never runs `codex exec resume`.
+ChatGPT 26.1209.22210 (38863) hosts no router on that socket and contains none
+of those methods, so owner-routed recovery is unavailable there. A socket that
+is missing or refuses connections once ChatGPT's main process has run for 90
+seconds (`DESKTOP_IPC_ROUTER_STARTUP_GRACE`) is reported as
+`DESKTOP_IPC_ROUTER_ABSENT` at once by recovery, the switch preflight, and the
+window-task restore wait; recovery then keeps no deferred retry for the target,
+and the window-task restore proceeds without the router wait.
 Desktop and CLI read the same `auth.json`, so their targets must select the same
 account even when Desktop is closed and may launch later. Explicit split
 requests are rejected; CLI-only credential writes are rejected while Desktop
@@ -336,9 +343,11 @@ this operation evidence remain explicit-only.
 The recovery manifest reader rejects symlinks, changing files, and files over
 1 MiB; serialized auth-rotation evidence must have bounded nonempty account
 and turn IDs and a valid captured-rollout identity.
-When eligible recovery targets or captured selected-window tasks exist,
-distribution handshakes Desktop IPC after the first checkpoint and before
-stopping ChatGPT. A failed handshake aborts the
+When eligible recovery targets exist, distribution handshakes Desktop IPC
+after the first checkpoint and before stopping ChatGPT. With only captured
+selected-window tasks, the router must answer or be proven absent
+(`DESKTOP_IPC_ROUTER_ABSENT`), since the window-task restore then proceeds
+without it. A failed handshake aborts the
 switch, restores the prior recovery checkpoint, and clears the distribution
 journal only after that restoration succeeds. The Desktop stays running.
 

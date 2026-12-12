@@ -1,5 +1,7 @@
 use super::{
+    desktop_ipc_router_gate::DesktopIpcRouterGate,
     ipc_call_error::IpcCallError,
+    ipc_connect_failure::IpcConnectFailure,
     ipc_protocol::{
         ipc_response_wait, parse_owner_info, recovery_turn_start_request, validate_start_response,
         write_ipc_frame,
@@ -37,32 +39,41 @@ impl DesktopIpc {
         }
     }
 
-    pub(super) fn connect_with_retry(timeout: Duration) -> Result<Self, String> {
+    pub(super) fn connect_with_retry(timeout: Duration) -> Result<Self, IpcConnectFailure> {
+        Self::connect_with_retry_gated(timeout, &DesktopIpcRouterGate::live())
+    }
+
+    /// Retries until the router answers or `timeout` passes, but stops at
+    /// once when `gate` proves that this Desktop has no IPC router.
+    pub(super) fn connect_with_retry_gated(
+        timeout: Duration,
+        gate: &DesktopIpcRouterGate,
+    ) -> Result<Self, IpcConnectFailure> {
         let deadline = Instant::now() + timeout;
         loop {
             let last_error = match Self::connect(Duration::from_secs(5)) {
                 Ok(client) => return Ok(client),
-                Err(error) => error,
+                Err(failure) => match gate.judge(failure) {
+                    absent @ IpcConnectFailure::RouterAbsent(_) => return Err(absent),
+                    other => other,
+                },
             };
             if Instant::now() >= deadline {
-                return Err(format!(
+                return Err(IpcConnectFailure::Other(format!(
                     "Codex Desktop IPC did not become ready within {}s ({})",
                     timeout.as_secs(),
                     last_error
-                ));
+                )));
             }
             sleep(Duration::from_millis(200));
         }
     }
 
-    pub(super) fn connect(timeout: Duration) -> Result<Self, String> {
+    pub(super) fn connect(timeout: Duration) -> Result<Self, IpcConnectFailure> {
         let stream = super::ipc_socket::connect_verified_socket()?;
-        stream
-            .set_read_timeout(Some(timeout))
-            .map_err(|error| error.to_string())?;
-        stream
-            .set_write_timeout(Some(timeout))
-            .map_err(|error| error.to_string())?;
+        let other = |error: std::io::Error| IpcConnectFailure::Other(error.to_string());
+        stream.set_read_timeout(Some(timeout)).map_err(other)?;
+        stream.set_write_timeout(Some(timeout)).map_err(other)?;
         let mut client = Self {
             stream,
             client_id: "initializing-client".into(),
@@ -76,11 +87,13 @@ impl DesktopIpc {
                 None,
                 timeout,
             )
-            .map_err(|error| error.to_string())?;
+            .map_err(|error| IpcConnectFailure::Other(error.to_string()))?;
         client.client_id = initialized["result"]["clientId"]
             .as_str()
             .filter(|id| !id.is_empty())
-            .ok_or("Codex IPC initialize returned no client ID")?
+            .ok_or_else(|| {
+                IpcConnectFailure::Other("Codex IPC initialize returned no client ID".into())
+            })?
             .to_string();
         Ok(client)
     }

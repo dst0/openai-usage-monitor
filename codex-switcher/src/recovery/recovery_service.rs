@@ -16,6 +16,7 @@ use super::{
         FOREGROUND_SCAN_BUDGET_BYTES, RECOVERY_DISPATCH_TIMEOUT, RECOVERY_EXECUTION_TIMEOUT,
     },
     target_dispatch::dispatch_if_needed,
+    target_failure_policy::{mark_dispatch_failure, mark_unreachable_targets},
 };
 use crate::{recovery_banner::BannerSessionStatus, storage, switcher};
 use std::{
@@ -130,17 +131,8 @@ pub(crate) fn recover_threads_with_banner(
                 }
                 drop(desktop);
             }
-            Err(error) => {
-                for target in &mut targets {
-                    if record_target_state_with_budget(target, per_target_dispatch_budget).is_err()
-                        || !target.scan_complete
-                        || (!target.completed && !target.observer.evidence.started)
-                    {
-                        // No IPC request was sent. Retain the original
-                        // checkpoint for a later owner-verified attempt.
-                        mark_pre_dispatch_channel_failure(target, &error);
-                    }
-                }
+            Err(failure) => {
+                mark_unreachable_targets(&mut targets, &failure, per_target_dispatch_budget)
             }
         }
     }
@@ -283,18 +275,4 @@ pub(super) fn finalize_recovery_target(
         binding,
         explicitly_claimed,
     );
-}
-
-pub(super) fn mark_pre_dispatch_channel_failure(target: &mut RecoveryTarget, error: &str) {
-    target.owner_unavailable = true;
-    target.failure = Some(error.to_owned());
-}
-
-pub(super) fn mark_dispatch_failure(target: &mut RecoveryTarget, error: &str) {
-    if !target.dispatched && !target.account_mismatch {
-        // SQLite/queue checks and owner resolution are all before the IPC
-        // send. Keep the checkpoint, but never retry an uncertain send.
-        target.owner_unavailable = true;
-    }
-    target.failure = Some(error.to_owned());
 }

@@ -10,6 +10,7 @@ pub(super) struct DistributionRecoveryPreflightService<'a> {
     lifecycle: &'a dyn AppLifecycle,
     logger: &'a DistributionAuditLogger,
     dispatch: fn() -> Result<(), String>,
+    window_tasks: fn() -> Result<(), String>,
 }
 
 impl<'a> DistributionRecoveryPreflightService<'a> {
@@ -21,6 +22,7 @@ impl<'a> DistributionRecoveryPreflightService<'a> {
             lifecycle,
             logger,
             dispatch: recovery::preflight_desktop_dispatch,
+            window_tasks: recovery::preflight_window_task_restore,
         }
     }
 
@@ -30,10 +32,21 @@ impl<'a> DistributionRecoveryPreflightService<'a> {
         logger: &'a DistributionAuditLogger,
         dispatch: fn() -> Result<(), String>,
     ) -> Self {
+        Self::with_checks(lifecycle, logger, dispatch, dispatch)
+    }
+
+    #[cfg(test)]
+    pub(super) fn with_checks(
+        lifecycle: &'a dyn AppLifecycle,
+        logger: &'a DistributionAuditLogger,
+        dispatch: fn() -> Result<(), String>,
+        window_tasks: fn() -> Result<(), String>,
+    ) -> Self {
         Self {
             lifecycle,
             logger,
             dispatch,
+            window_tasks,
         }
     }
 
@@ -49,10 +62,14 @@ impl<'a> DistributionRecoveryPreflightService<'a> {
             .lifecycle
             .captured_window_task_count()
             .and_then(|count| {
-                if running_threads.is_empty() && count == 0 {
-                    Ok(())
-                } else {
+                if !running_threads.is_empty() {
                     (self.dispatch)()
+                } else if count > 0 {
+                    // Only the window-task restore needs Desktop: it may go
+                    // on without a router on a build that has none.
+                    (self.window_tasks)()
+                } else {
+                    Ok(())
                 }
             });
         let Err(error) = preflight else {
