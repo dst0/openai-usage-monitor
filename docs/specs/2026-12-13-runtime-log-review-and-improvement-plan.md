@@ -3,6 +3,17 @@
 Status: in progress. Items marked **This change** ship in the pull request that
 adds this file; the rest are the prioritized backlog with acceptance criteria.
 
+Progress (2026-12-13):
+
+- P1, P2, P2b and P3 merged in #60 (`da0cffb`) and installed; the live daemon
+  writes `[AUDIT] Active sprint=... weekly=... multiplier=...`.
+- A vulnerability sweep found 10 RustSec advisories in `Cargo.lock`; #61
+  (`52be7c5`) patched them and added a required `cargo audit` step.
+- Cleanup: 57 archived refs triaged and deleted
+  (`docs/leanings/2026-12-13-archived-work-hid-in-non-branch-refs.md`); the
+  stale 2026-09-12 checkout copy and an old `codex-mon` binary removed.
+- P5 is in progress on its own branch.
+
 ## Scope and sources
 
 The review covers every Monitor log kept on the owner's Mac on 2026-12-13
