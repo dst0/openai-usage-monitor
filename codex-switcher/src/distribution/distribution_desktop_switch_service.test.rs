@@ -827,3 +827,82 @@ fn unreadable_checkpoint_clears_the_unsignalled_journal() {
         .log_content()
         .contains("phase=RECOVERY_CHECKPOINT_FAILED trigger=user"));
 }
+
+fn window_restore_without_router() -> Result<(), String> {
+    Ok(())
+}
+
+fn window_restore_channel_unavailable() -> Result<(), String> {
+    Err("synthetic window-task preflight failure".into())
+}
+
+fn preflight_with_windows(
+    lifecycle: &MockAppLifecycle,
+    running_threads: &[String],
+    dispatch: fn() -> Result<(), String>,
+    window_tasks: fn() -> Result<(), String>,
+) -> Result<(), String> {
+    let checkpoint = crate::recovery::RecoveryManifestSnapshot::capture().unwrap();
+    let logger = DistributionAuditLogger::default();
+    DistributionRecoveryPreflightService::with_checks(lifecycle, &logger, dispatch, window_tasks)
+        .run(
+            crate::storage::codex_home().as_path(),
+            &checkpoint,
+            running_threads,
+            "op_window_preflight",
+            &DistributionRequest::user("synthetic quota interruption"),
+        )
+}
+
+#[test]
+fn captured_windows_without_recovery_targets_need_only_the_window_check() {
+    let _env = TestEnv::new("window_only_preflight");
+    let lifecycle = MockAppLifecycle::new(true);
+    lifecycle.task_window_count.store(2, Ordering::SeqCst);
+    // The dispatch preflight would fail on a Desktop without a router; a
+    // window-only restart does not need it.
+    preflight_with_windows(
+        &lifecycle,
+        &[],
+        unavailable_recovery_channel,
+        window_restore_without_router,
+    )
+    .unwrap();
+    let error = preflight_with_windows(
+        &lifecycle,
+        &[],
+        available_recovery_channel,
+        window_restore_channel_unavailable,
+    )
+    .unwrap_err();
+    assert!(error.contains("window-task preflight failure"), "{error}");
+}
+
+#[test]
+fn recovery_targets_still_need_the_dispatch_check() {
+    let _env = TestEnv::new("dispatch_preflight_with_windows");
+    let lifecycle = MockAppLifecycle::new(true);
+    lifecycle.task_window_count.store(2, Ordering::SeqCst);
+    let error = preflight_with_windows(
+        &lifecycle,
+        &["01a098c2-0fae-74d2-a80c-45d89e910e79".into()],
+        unavailable_recovery_channel,
+        window_restore_without_router,
+    )
+    .unwrap_err();
+    assert!(error.contains("Desktop IPC preflight failed"), "{error}");
+    assert_eq!(lifecycle.abort_calls.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn no_targets_and_no_windows_need_no_desktop_check() {
+    let _env = TestEnv::new("no_preflight_needed");
+    let lifecycle = MockAppLifecycle::new(true);
+    preflight_with_windows(
+        &lifecycle,
+        &[],
+        unavailable_recovery_channel,
+        window_restore_channel_unavailable,
+    )
+    .unwrap();
+}

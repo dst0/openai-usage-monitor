@@ -237,6 +237,20 @@ application. The monitor connects to Desktop's same-user socket at
 or restore it. Desktop remains the only thread writer. The monitor never starts
 another App Server and never runs a headless `codex exec resume` process.
 
+ChatGPT 26.1209.22210 (build 38863) runs no such router: nothing listens on
+`~/.codex/ipc/ipc.sock`, and none of the router methods recovery uses exist in
+the app. Owner-routed task recovery is therefore unavailable on that build.
+When nothing listens on the socket and ChatGPT has run for at least 90 seconds,
+recovery, the switch preflight, and the window-task restore report
+`DESKTOP_IPC_ROUTER_ABSENT` at once instead of waiting out the 90-second
+startup. A switch or restart with recovery targets is refused before ChatGPT
+stops; to switch anyway, quit ChatGPT yourself (its running tasks stop and are
+not resumed) and run the switch again. A switch with no recovery targets is
+unaffected. `cxi resume` fails with the same reason and keeps no deferred retry,
+because no later attempt could reach an owner. The window-task restore after a
+relaunch goes on without the router wait and relies on its own link retries and
+Copy deeplink checks (`WINDOW_RESTORE_WITHOUT_IPC_ROUTER` in `switcher.log`).
+
 ChatGPT Desktop and `cxi` share one `auth.json`. An APP/CLI split is unsafe
 even while Desktop is closed because its next launch reads the CLI credential.
 Both targets must select the same account; changing the CLI credential alone
@@ -739,6 +753,7 @@ Detection runs through a two-phase analysis pipeline before terminating or resta
 | App shutdown cooldown | `600 ms` | Grace period after `pgrep` exit for macOS `LaunchServices` cleanup. |
 | App launch verification | `3` attempts, up to `15 s` each + `2 s` settle | Uses `open -n`, requires exactly one new exact-main PID, and rejects a PID that changes during settling. |
 | Desktop IPC startup | up to `90 s` | Waits for the relaunched Desktop's same-user IPC socket, validating owner, mode, peer UID, and socket identity. |
+| Desktop IPC router grace | `90 s` after ChatGPT's main process started | A socket that is missing or refuses connections after this proves the build has no router (`DESKTOP_IPC_ROUTER_ABSENT`); waiting stops at once. |
 | Owner discovery | up to `90 s` | Resolves the Desktop window that owns a task. An ordinary URL is sent only when no owner exists; one pinned native LaunchServices attempt follows after at least 10 s if still ownerless. |
 | Pre-dispatch activity grace | `3 s` | Detects a task that the user or Desktop has already resumed before any command is sent. |
 | Recovery verification | `90 s` to dispatch, `600 s` to produce work, then `10 s` soak | Requires the IPC-confirmed turn ID, substantive agent work, and no later abort/error; IPC acknowledgement is not success. |
@@ -841,7 +856,7 @@ that IPC request, so an unknown send outcome is not retried automatically.
 
 The recovery algorithm is:
 
-1. Detect eligible, unarchived non-subagent tasks and atomically journal their IDs before shutdown. Stale manifest IDs and a caller-provided primary task are revalidated against SQLite and can never force an internal subagent into recovery. Duplicate task IDs in the recovery journal fail validation. When recovery targets or captured selected-window tasks exist, handshake Desktop IPC before stopping ChatGPT; failure restores the prior checkpoint and leaves Desktop running.
+1. Detect eligible, unarchived non-subagent tasks and atomically journal their IDs before shutdown. Stale manifest IDs and a caller-provided primary task are revalidated against SQLite and can never force an internal subagent into recovery. Duplicate task IDs in the recovery journal fail validation. When recovery targets exist, handshake Desktop IPC before stopping ChatGPT; with only captured selected-window tasks, the router must answer or be proven absent (`DESKTOP_IPC_ROUTER_ABSENT`, the window-task restore then goes on without it). Failure restores the prior checkpoint and leaves Desktop running.
 2. Gracefully stop Desktop, wait for the exact main process to exit, then record a second rollout checkpoint. This excludes old work and shutdown-flush events from recovery proof. A deferred entry for the same task is replaced only after a newer turn has substantive, error-free work and no queued follow-up; unrelated deferred entries keep their account binding. The evidence scan reads a fixed rollout snapshot with bounded memory, including long turns. If the second checkpoint fails, previous shared authentication is staged for relaunch and its new process is bound to the same account; recovery requests are not dispatched. `cxi restart` also relaunches the previous Desktop state before reporting the error.
    For a verified account change, a bounded streaming scan of the interval between checkpoints can confirm the exact token-refresh failure of the previously active turn. Unreadable, changed, oversized, or ambiguous records grant no automatic error recovery.
 3. Relaunch Desktop, validate its same-user IPC socket, and resolve the owner of every task. While Desktop is already running, each task is routed to its own owner, including separate windows under one account. A direct CLI restart with multiple windows requires `--restore-window-tasks`. Running-Desktop distribution captures every window task internally, including Menu Bar and automatic triggers, and requires the exact window set and unchanged task snapshot before shutdown. After relaunch it restores each selected task before recovery and rechecks windows after recovery with eligible targets, including recovery failures. Target auth, session marker, PID, and birth are checked after IPC readiness and after the helper; a small interval for an independent Desktop change remains. Only ownerless cold tasks open a task URL; later `open -g -a /Applications/ChatGPT.app` retries continue, with one pinned native LaunchServices attempt after at least 10 seconds of initial ownerless waiting. Foreground activation is allowed. Already-owned tasks are never cycled through the UI. URL acceptance does not prove mounting: owner discovery remains mandatory before dispatch. Every recovery mode pins the uniquely verified active account and exact Desktop PID and birth identity at operation start, then rechecks both after owner discovery before and after durable checkpoint consumption. A pre-send mismatch restores the original checkpoint with readback and sends no IPC. Finalization preserves an explicitly claimed deferred target's original owner account and offset; a previously unbound target retains its offset but binds to the account that started recovery, blocking an unattended retry under the changed account. A hidden banner from a captured restart binds the relaunched process only through the exact live Desktop session marker.

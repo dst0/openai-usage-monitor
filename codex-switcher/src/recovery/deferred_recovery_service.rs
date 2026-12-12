@@ -3,6 +3,7 @@ use super::{
     deferred_manifest_filter::DeferredManifestFilter,
     deferred_mount_banner_service::DeferredMountBannerService,
     desktop_ipc::DesktopIpc,
+    desktop_ipc_router_gate::DesktopIpcRouterGate,
     ipc_call_error::IpcCallError,
     manifest_store::{
         deferred_account_binding, load_manifest, prune_ineligible_targets, write_manifest,
@@ -138,7 +139,8 @@ impl DeferredRecoveryService {
         let Some(account_id) = deferred_account_binding() else {
             return Ok(());
         };
-        let mut desktop = DesktopIpc::connect(Duration::from_secs(2))?;
+        let mut desktop = DesktopIpc::connect(Duration::from_secs(2))
+            .map_err(|failure| DesktopIpcRouterGate::live().judge(failure).to_string())?;
         if retry_navigation
             && DeferredMountBannerService::try_mount(
                 &targets,

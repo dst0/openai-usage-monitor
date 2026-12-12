@@ -5,12 +5,12 @@ use super::{
     observer::Observer,
     pending_target::PendingTarget,
     recovery_mode::RecoveryMode,
-    recovery_service::mark_dispatch_failure,
     recovery_target::RecoveryTarget,
     target_dispatch::{
         dispatch_if_needed, handle_owner_resolution, revalidate_after_banner_gate,
         revalidate_after_owner, revalidate_after_owner_with_budget,
     },
+    target_failure_policy::mark_dispatch_failure,
     test_desktop_router::TestDesktopRouter,
 };
 use crate::{

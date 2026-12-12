@@ -1,8 +1,8 @@
 use super::{
-    recovery_service::mark_pre_dispatch_channel_failure,
     recovery_target::{
         record_target_state_with_budget, RecoveryTarget, FOREGROUND_SCAN_BUDGET_BYTES,
     },
+    target_failure_policy::mark_pre_dispatch_channel_failure,
 };
 use crate::switcher::ThreadRolloutState;
 use std::{
