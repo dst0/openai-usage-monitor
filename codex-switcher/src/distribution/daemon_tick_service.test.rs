@@ -299,3 +299,75 @@ fn loop_audit_line_is_written_on_change_and_one_shot_always() {
     super::log_active_audit(&account, None, start);
     assert_eq!(audit_lines(), 7);
 }
+
+#[test]
+fn audit_line_reports_window_percent_and_multiplier_not_capacity() {
+    let home = TestCodexHome::new("daemon-audit-capacity");
+    crate::distribution::monitor_log_lifecycle_lock::MonitorLogLifecycleLock::ensure(home.path())
+        .unwrap();
+    let mut pro = depleted_accounts(true).accounts.remove(0);
+    pro.plan_multiplier = Some(20.0);
+    pro.last_primary_percentage = 2000.0;
+    pro.last_weekly_percentage = Some(1000.0);
+    pro.last_credits = Some(0);
+    super::log_active_audit(&pro, None, std::time::Instant::now());
+    let mut free = pro.clone();
+    free.plan_multiplier = None;
+    free.plan_type = "free".into();
+    free.last_primary_percentage = 10.0;
+    free.last_weekly_percentage = None;
+    super::log_active_audit(&free, None, std::time::Instant::now());
+
+    let log = std::fs::read_to_string(crate::logger::switcher_log_path()).unwrap();
+    assert!(
+        log.contains(
+            "[AUDIT] Active sprint=100.0% weekly=50.0% multiplier=20 credits=0 account_ref="
+        ),
+        "{log}"
+    );
+    assert!(
+        log.contains(
+            "[AUDIT] Active sprint=50.0% weekly=100.0% multiplier=0.2 credits=0 account_ref="
+        ),
+        "{log}"
+    );
+}
+
+#[test]
+fn audit_line_falls_back_to_the_plan_multiplier_and_logs_multiplier_changes() {
+    let home = TestCodexHome::new("daemon-audit-multiplier");
+    crate::distribution::monitor_log_lifecycle_lock::MonitorLogLifecycleLock::ensure(home.path())
+        .unwrap();
+    let mut pro = depleted_accounts(true).accounts.remove(0);
+    pro.plan_type = "pro".into();
+    pro.plan_multiplier = Some(0.0);
+    pro.last_primary_percentage = 1000.0;
+    pro.last_weekly_percentage = None;
+    pro.last_credits = Some(2);
+    let mut audit = crate::distribution::daemon_audit_log::DaemonAuditLog::default();
+    let start = std::time::Instant::now();
+    super::log_active_audit(&pro, Some(&mut audit), start);
+    // Same percentages under a new multiplier are a new line, not a repeat.
+    pro.plan_multiplier = Some(10.0);
+    pro.last_primary_percentage = 500.0;
+    super::log_active_audit(
+        &pro,
+        Some(&mut audit),
+        start + std::time::Duration::from_secs(3),
+    );
+
+    let log = std::fs::read_to_string(crate::logger::switcher_log_path()).unwrap();
+    let lines: Vec<&str> = log
+        .lines()
+        .filter(|line| line.contains("[AUDIT]"))
+        .collect();
+    assert_eq!(lines.len(), 2, "{log}");
+    assert!(
+        lines[0].contains("sprint=50.0% weekly=100.0% multiplier=20 credits=2"),
+        "{log}"
+    );
+    assert!(
+        lines[1].contains("sprint=50.0% weekly=100.0% multiplier=10 credits=2"),
+        "{log}"
+    );
+}

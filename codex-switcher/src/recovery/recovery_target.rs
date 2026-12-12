@@ -54,7 +54,7 @@ pub(super) fn prepare_target(
     let state = switcher::inspect_thread_rollout_state(home, id);
     let pending = pending_count(home, id)?;
     if state == ThreadRolloutState::CleanCompleted && baseline.is_none() && pending == 0 {
-        crate::runtime_print!("RECOVERY_SKIPPED thread={id} reason=completed");
+        super::recovery_log_line::RecoveryLogLine::report_skipped_completed(id);
         return Ok(None);
     }
     if state == ThreadRolloutState::Unknown && baseline.is_none() {
@@ -97,7 +97,7 @@ pub(super) fn prepare_target(
         && !target.completed
         && !queued_once
     {
-        crate::runtime_print!("RECOVERY_SKIPPED thread={id} reason=completed");
+        super::recovery_log_line::RecoveryLogLine::report_skipped_completed(id);
         return Ok(None);
     }
     Ok(Some(target))

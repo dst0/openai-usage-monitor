@@ -40,6 +40,7 @@ mod recovery_checkpoint;
 mod recovery_dispatch_checkpoint_service;
 mod recovery_dispatch_identity_guard;
 mod recovery_error_sanitizer;
+mod recovery_log_line;
 mod recovery_manifest_snapshot;
 mod recovery_mode;
 mod recovery_service;

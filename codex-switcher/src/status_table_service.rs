@@ -85,7 +85,7 @@ impl StatusTableService {
                 format!("  {}", dot)
             };
 
-            let plan_str = format!("{:<5} {:>2.0}x", acc.plan_type, mult);
+            let plan_str = plan_label(&acc.plan_type, mult);
 
             println!(
                 "{:<4} {:<12} {:<26} {:<11} {:<20} {:<12} {:<10} {:<7}",
@@ -118,6 +118,11 @@ impl StatusTableService {
     }
 }
 
+/// The plan and its multiplier, as in `plus  20x` or `free 0.2x`.
+fn plan_label(plan: &str, multiplier: f64) -> String {
+    format!("{plan:<5} {multiplier:>3}x")
+}
+
 fn format_progress_bar(pct: f64) -> String {
     let total = 8;
     let filled = ((pct / 100.0) * total as f64)
@@ -134,3 +139,7 @@ fn truncate_str(s: &str, max_len: usize) -> String {
         format!("{}…", &s[..max_len - 1])
     }
 }
+
+#[cfg(test)]
+#[path = "status_table_service.test.rs"]
+mod tests;

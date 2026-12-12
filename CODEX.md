@@ -42,7 +42,9 @@ account. The daemon sends each
 account at most one usage request per 30 seconds, saves only the quota it
 refreshed, logs a repeating tick failure's sanitized cause once with a
 10-minute count, and stops depleted-account wakes after two identical
-failures.
+failures. A Desktop sign-in it cannot bind to exactly one saved account
+fails the tick with `(reason=<code>)` naming the refusing check, never
+the account.
 For quota recovery, `state_5.sqlite` `updated_at` orders the 30 candidate
 threads; the four-hour eligibility age comes from the latest quota-error
 `task_complete` rollout event, not the SQLite metadata timestamp.

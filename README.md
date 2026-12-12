@@ -613,7 +613,7 @@ Self-restart is handed to an independent one-shot launchd worker. A failed
 underlying recovery is recorded as `WORKER_RESULT failed`, while the wrapper
 exits cleanly so launchd cannot repeat the destructive restart. `RESTART_DISPATCHED`
 means scheduled, not completed; the printed log records old/new app PIDs and
-per-task `RECOVERY_VERIFIED` or `RECOVERY_FAILED` outcomes. Distribution logs
+per-task `RECOVERY_VERIFIED` or `RECOVERY_FAILED reason=... thread=...` outcomes (the reason precedes the task reference, so log redaction cannot hide it). Distribution logs
 `RECOVERY_NOT_REQUESTED` when it captured no eligible recovery targets and
 verified only Desktop stability. Active logs remain
 plain text for live tailing. The tiny atomic `desktop-recovery.json` stores only
@@ -737,8 +737,8 @@ Detection runs through a two-phase analysis pipeline before terminating or resta
 | Automatic distribution backoff | after `2` identical pre-signal failures: `5 min`, doubling to at most `30 min` | Daemon only, in memory. Holds back the same automatic plan (cause and accounts) after it failed the same way before Desktop was signalled, so a doomed switch does not repeat its thread scan every tick. Manual switches ignore it. |
 | Daemon watchdog wake | checked every `2 s`, never sooner than `30 s` after the previous tick started | Cuts the poll interval short only when a full tick can act on something new: a depleted active account while automatic switching is on and not held, after another process changed the registry or a deferred distribution wants a retry; or a task whose quota error is newer than the last tick that refreshed the active account. |
 | Daemon quota refresh floor | `30 s` per account | No account gets a second usage request from the daemon within 30 s, whatever woke the tick. |
-| Daemon tick failure log | first cause, then a count every `10 min` | The sanitized cause goes to `switcher.log` and, timestamped, to the daemon's stderr. After `2` identical failures in a row a depleted account no longer wakes ticks until the cause changes or a tick succeeds; a newly blocked task still can. |
-| Active-account audit line | on change, plus a `1 h` heartbeat | Keeps `[AUDIT] Active sprint=... account_ref=...` from filling the 512 KB log between rotations. |
+| Daemon tick failure log | first cause, then a count every `10 min` | The sanitized cause goes to `switcher.log` and, timestamped, to the daemon's stderr. When the live Desktop sign-in cannot be bound to exactly one saved account, the cause ends with `(reason=<code>)` naming the check that refused (for example `auth_mode_not_chatgpt` for an API-key sign-in, or `rotated_token_without_identity_proof`); it never names the account. After `2` identical failures in a row a depleted account no longer wakes ticks until the cause changes or a tick succeeds; a newly blocked task still can. |
+| Active-account audit line | on change, plus a `1 h` heartbeat | Keeps `[AUDIT] Active sprint=... weekly=... multiplier=... credits=... account_ref=...` from filling the 512 KB log between rotations. `sprint` and `weekly` are the windows' own percentages, not multiplied capacity. |
 
 An ownerless deferred mount shows a pending banner while ChatGPT opens the task.
 The banner describes verification in progress; it does not promise a restart or

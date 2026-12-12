@@ -83,7 +83,7 @@ pub(crate) fn recover_threads_with_banner(
                 completed_without_action.push(id.clone());
             }
             Err(error) => {
-                crate::runtime_error!("RECOVERY_FAILED thread={id} reason={error}");
+                super::recovery_log_line::RecoveryLogLine::report_failed(id, &error);
                 banner.record_status(id, BannerSessionStatus::Failed);
                 preparation_failures.push(id.clone());
             }
@@ -208,7 +208,7 @@ pub(crate) fn recover_threads_with_banner(
             target.failure = Some("Recovery ended without verified agent work".into());
         }
         if let Some(error) = &target.failure {
-            crate::runtime_error!("RECOVERY_FAILED thread={} reason={error}", target.id);
+            super::recovery_log_line::RecoveryLogLine::report_failed(&target.id, error);
             banner.record_status(&target.id, BannerSessionStatus::Failed);
             failures.push(target.id.clone());
         } else if target.completed {

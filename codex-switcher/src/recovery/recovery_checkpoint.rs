@@ -91,9 +91,11 @@ pub(super) fn checkpoint_targets_with(
         target.owner_account_id = None;
         target.offset = rollout_len(&target.id);
         crate::runtime_print!(
-            "RECOVERY_DEFERRED_TARGET_CLAIMED thread={} reason=explicit_request account_verified={}",
-            target.id,
-            binding.is_some()
+            "{}",
+            super::recovery_log_line::RecoveryLogLine::deferred_target_claimed(
+                &target.id,
+                binding.is_some()
+            )
         );
     }
     Ok((view, claimed))

@@ -385,3 +385,257 @@ fn active_sync_cannot_replay_snapshot_after_relogin_commit() {
     assert_eq!(persisted.accounts[0].tokens, newer_live.tokens.unwrap());
     assert_eq!(snapshot.accounts[0].tokens, persisted.accounts[0].tokens);
 }
+
+fn refusal_code(file: &AccountsFile, auth: &AuthJson) -> Option<&'static str> {
+    DaemonAccountSyncService::binding_refusal(file, auth).map(|refusal| refusal.code())
+}
+
+#[test]
+fn binding_refusal_names_each_live_auth_cause() {
+    let mut file = AccountsFile {
+        active_account_id: Some("main".into()),
+        settings: Settings::default(),
+        accounts: vec![account("main", "user@example.com", "workspace", "current")],
+    };
+    file.accounts[0].tokens.refresh_token = Some("new-refresh".into());
+    let bound = auth("current", Some("workspace"), None);
+    assert_eq!(refusal_code(&file, &bound), None);
+
+    let mut api_key_mode = bound.clone();
+    api_key_mode.auth_mode = Some("apikey".into());
+    assert_eq!(
+        refusal_code(&file, &api_key_mode),
+        Some("auth_mode_not_chatgpt")
+    );
+    let mut logged_out = bound.clone();
+    logged_out.tokens = None;
+    assert_eq!(refusal_code(&file, &logged_out), Some("no_access_token"));
+    assert_eq!(
+        refusal_code(&file, &auth(" ", Some("workspace"), None)),
+        Some("no_access_token")
+    );
+
+    let mut conflicting = bound.clone();
+    let tokens = conflicting.tokens.as_mut().unwrap();
+    tokens.id_token = Some(identity_token("user@example.com"));
+    tokens.access_token = identity_token("other@example.com");
+    assert_eq!(
+        refusal_code(&file, &conflicting),
+        Some("token_emails_conflict")
+    );
+    assert_eq!(
+        refusal_code(
+            &file,
+            &auth(
+                "current",
+                Some("workspace"),
+                Some(identity_token("user@openai.com"))
+            )
+        ),
+        Some("token_email_unusable")
+    );
+
+    assert_eq!(
+        refusal_code(&file, &auth("desktop-rotated", Some("workspace"), None)),
+        Some("active_account_differs")
+    );
+    let mut fresh = auth("never-saved", Some("workspace"), None);
+    fresh.tokens.as_mut().unwrap().refresh_token = Some("never-saved".into());
+    assert_eq!(refusal_code(&file, &fresh), Some("token_not_saved"));
+
+    let duplicate = file.accounts[0].clone();
+    file.accounts.push(duplicate);
+    assert_eq!(
+        refusal_code(&file, &bound),
+        Some("token_saved_under_several_accounts")
+    );
+    file.accounts.pop();
+
+    file.accounts[0].tokens.id_token = Some(identity_token("other@example.com"));
+    assert_eq!(
+        refusal_code(
+            &file,
+            &auth(
+                "current",
+                Some("workspace"),
+                Some(identity_token("other@example.com"))
+            )
+        ),
+        Some("active_account_identity_differs")
+    );
+    file.accounts[0].tokens.id_token = None;
+    file.active_account_id = None;
+    assert_eq!(refusal_code(&file, &bound), Some("no_active_account"));
+    file.active_account_id = Some("missing".into());
+    assert_eq!(refusal_code(&file, &bound), Some("active_account_differs"));
+}
+
+#[test]
+fn sync_refusal_names_why_desktop_tokens_were_not_saved() {
+    let mut file = AccountsFile {
+        active_account_id: Some("main".into()),
+        settings: Settings::default(),
+        accounts: vec![account("main", "user@example.com", "workspace", "old")],
+    };
+    let unknown_without_email = auth("rotated", Some("other-workspace"), None);
+    assert_eq!(
+        DaemonAccountSyncService::try_sync_active_tokens(&mut file, &unknown_without_email)
+            .map_err(|refusal| refusal.code()),
+        Err("unknown_account_without_email")
+    );
+    let rotated_without_workspace = auth("rotated", None, Some(identity_token("user@example.com")));
+    assert_eq!(
+        DaemonAccountSyncService::try_sync_active_tokens(&mut file, &rotated_without_workspace)
+            .map_err(|refusal| refusal.code()),
+        Err("rotated_token_without_identity_proof")
+    );
+    file.accounts[0].tokens.refresh_token = Some("new-refresh".into());
+    let other_identity = auth(
+        "rotated",
+        Some("workspace"),
+        Some(identity_token("other@example.com")),
+    );
+    assert_eq!(
+        DaemonAccountSyncService::try_sync_active_tokens(&mut file, &other_identity)
+            .map_err(|refusal| refusal.code()),
+        Err("saved_identity_differs")
+    );
+    assert_eq!(file.accounts[0].tokens.access_token, "old");
+    assert_eq!(
+        DaemonAccountSyncService::try_sync_active_tokens(
+            &mut file,
+            &auth("rotated", Some("workspace"), None)
+        ),
+        Ok(true)
+    );
+}
+
+#[test]
+fn tick_error_carries_refusal_reason_through_log_redaction() {
+    let env = TestEnv::new("binding_refusal_reason");
+    env.populate(
+        vec![account("main", "user@example.com", "workspace", "old")],
+        Some("main"),
+        None,
+    );
+    write_active_auth_json(&auth(
+        "rotated",
+        None,
+        Some(identity_token("user@example.com")),
+    ))
+    .unwrap();
+    let mut registry = load_accounts().unwrap();
+
+    let error = DaemonAccountSyncService::sync_active_tokens(&mut registry).unwrap_err();
+    assert_eq!(
+        error,
+        "Active Desktop credentials could not be uniquely synchronized \
+         (reason=rotated_token_without_identity_proof)"
+    );
+    let logged = crate::distribution::LogRedactionService::sanitize_text(&format!(
+        "Daemon tick failed: {error}"
+    ));
+    assert!(
+        logged.ends_with("(reason=rotated_token_without_identity_proof)"),
+        "{logged}"
+    );
+
+    let mut api_key_mode = auth("old", Some("workspace"), None);
+    api_key_mode.auth_mode = Some("apikey".into());
+    write_active_auth_json(&api_key_mode).unwrap();
+    let error = DaemonAccountSyncService::verify_live_active_binding(&registry).unwrap_err();
+    assert_eq!(
+        error,
+        "Active Desktop credentials are not bound to one registry account \
+         (reason=auth_mode_not_chatgpt)"
+    );
+}
+
+#[test]
+fn binding_judges_only_the_first_account_with_the_active_id() {
+    // A registry with a duplicated active id must keep failing closed: the
+    // first entry with that id is the active account, as before the reasons.
+    let mut first = account("main", "user@example.com", "workspace", "stale");
+    first.tokens.refresh_token = Some("stale-refresh".into());
+    let mut second = account("main", "user@example.com", "workspace", "current");
+    second.tokens.refresh_token = Some("new-refresh".into());
+    let file = AccountsFile {
+        active_account_id: Some("main".into()),
+        settings: Settings::default(),
+        accounts: vec![first, second],
+    };
+    let live = auth("current", Some("workspace"), None);
+    assert!(!DaemonAccountSyncService::active_auth_matches_registry(
+        &file, &live
+    ));
+    assert_eq!(refusal_code(&file, &live), Some("active_account_differs"));
+}
+
+#[test]
+fn binding_checks_saved_tokens_before_the_active_account() {
+    let file = AccountsFile {
+        active_account_id: None,
+        settings: Settings::default(),
+        accounts: vec![account("main", "user@example.com", "workspace", "old")],
+    };
+    assert_eq!(
+        refusal_code(&file, &auth("unsaved", Some("workspace"), None)),
+        Some("token_not_saved")
+    );
+    // A missing active account is reported only once the token is saved.
+    assert_eq!(
+        refusal_code(&file, &auth("old", Some("workspace"), None)),
+        Some("no_active_account")
+    );
+}
+
+#[test]
+fn sync_refuses_a_token_saved_under_several_accounts() {
+    let mut first = account("first", "first@example.com", "one", "first-old");
+    first.tokens.refresh_token = Some("new-refresh".into());
+    let mut second = account("second", "second@example.com", "two", "second-old");
+    second.tokens.refresh_token = Some("new-refresh".into());
+    let mut file = AccountsFile {
+        active_account_id: Some("first".into()),
+        settings: Settings::default(),
+        accounts: vec![first, second],
+    };
+    assert_eq!(
+        DaemonAccountSyncService::try_sync_active_tokens(
+            &mut file,
+            &auth(
+                "fresh",
+                Some("one"),
+                Some(identity_token("first@example.com"))
+            )
+        )
+        .map_err(|refusal| refusal.code()),
+        Err("token_saved_under_several_accounts")
+    );
+    assert_eq!(file.accounts[0].tokens.access_token, "first-old");
+}
+
+#[test]
+fn sync_adds_a_new_signed_in_account_and_makes_it_active() {
+    let env = TestEnv::new("binding_new_account");
+    let mut file = AccountsFile {
+        active_account_id: Some("main".into()),
+        settings: Settings::default(),
+        accounts: vec![account("main", "user@example.com", "workspace", "old")],
+    };
+    let new_sign_in = auth(
+        "brand-new",
+        Some("new-workspace"),
+        Some(identity_token("new@example.com")),
+    );
+    assert_eq!(
+        DaemonAccountSyncService::try_sync_active_tokens(&mut file, &new_sign_in),
+        Ok(true)
+    );
+    assert_eq!(file.accounts.len(), 2);
+    assert_eq!(
+        DaemonAccountSyncService::binding_refusal(&file, &new_sign_in),
+        None
+    );
+    drop(env);
+}
