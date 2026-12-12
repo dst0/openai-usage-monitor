@@ -2,6 +2,7 @@ use std::ffi::{CStr, CString};
 use std::fs::File;
 use std::io;
 use std::os::fd::AsRawFd;
+use std::ptr::NonNull;
 
 const MAX_DIRECTORY_ENTRIES: usize = 4096;
 const MAX_DIRECTORY_NAME_BYTES: usize = 1024 * 1024;
@@ -34,8 +35,7 @@ impl MonitorLogDirectoryReader {
         let mut name_bytes = 0usize;
         loop {
             clear_errno();
-            let entry = unsafe { readdir(stream) };
-            if entry.is_null() {
+            let Some(entry) = NonNull::new(unsafe { readdir(stream) }) else {
                 let read_error = errno();
                 let close_result = unsafe { libc::closedir(stream) };
                 if read_error != 0 {
@@ -45,12 +45,12 @@ impl MonitorLogDirectoryReader {
                     return Err(io::Error::last_os_error());
                 }
                 return Ok(names);
-            }
+            };
             // readdir's buffer is valid only until the next readdir or the
             // closedir on this stream, so take an owned copy of the name
             // before either can run.
             let name = String::from_utf8_lossy(
-                unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes(),
+                unsafe { CStr::from_ptr(entry.as_ref().d_name.as_ptr()) }.to_bytes(),
             )
             .into_owned();
             if name == "." || name == ".." {
