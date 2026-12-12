@@ -33,6 +33,8 @@ is recorded here.
 | F6 | `RECOVERY_FAILED thread=<ref>` with no reason (14 tasks; one run 0 of 13 verified on 2026-12-04) | 14 | before 2026-12-05 | Medium: failed recoveries cannot be explained | **This change** puts the reason before the task reference (P3) |
 | F7 | `[AUDIT] Active sprint=2000.0% weekly=2000.0%` | every audit line of a multiplier account | all | Low: the line printed stored capacity (percent × plan multiplier) as a percent | **This change** (P2) |
 | F8 | `DEFERRED_RECOVERY_PROBE_FAILED reason=Rollout changed during manifest pruning` | 1 | before 2026-12-05 | Low: correct fail-closed retention of the checkpoint | No change |
+| F10 | `cxi status` shows a 0.2 multiplier as `0x` | every free account row | all | Low: wrong value on screen | **This change** (`plan_label`) |
+| F11 | ChatGPT 26.1209.22210 (installed 2026-12-12) listens on no `~/.codex/ipc/ipc.sock` router, and its bundles contain none of the IPC methods recovery uses (`thread-owner-discovery`, `thread-follower-start-turn`, `thread-follower-set-queued-follow-ups-state`); tasks run in a separate long-lived `app-server-daemon` | live check 2026-12-13 | external | High: owner discovery, IPC dispatch and the window restore that waits for IPC cannot work on this build | Investigation and port tracked separately (P5) |
 | F9 | Stale artifacts: `~/.local/bin/codex-mon.pre-session-safety-20260911`, a 2026-09-12 full-copy backup of the checkout, and one archive branch | — | — | Low (disk, confusion) | Cleanup (outside the repository) |
 
 ## Plan
@@ -63,6 +65,11 @@ The line divides the stored capacity by `effective_multiplier()` and adds
 `multiplier=`: `sprint=100.0% weekly=50.0% multiplier=20 credits=0`. A test
 fails on the old code with exactly the logged symptom (`sprint=2000.0%`).
 
+### P2b — Show fractional multipliers in `cxi status` (F10). **This change.**
+
+`plan_label` prints the multiplier's shortest form (`0.2x`, `2.5x`, `20x`)
+instead of rounding it to an integer.
+
 ### P3 — Keep recovery reasons through redaction (F6). **This change.**
 
 `RecoveryLogLine` builds `RECOVERY_FAILED`, `RECOVERY_SKIPPED`,
@@ -80,6 +87,27 @@ for at least one full Desktop sign-in change and several hours of polling:
 - every binding failure carries `(reason=...)`, and a streak that lasts more
   than one tick is explained by its code;
 - audit percentages are at most 100.
+
+### P5 — ChatGPT 26.1209 dropped the Desktop IPC router (F11)
+
+Static inspection of 26.1209.22210/38863 found the window facts the helper
+relies on unchanged (Copy deeplink default, keymap shape, primary-window
+navigation, New Window behind `multiWindow`), but the Desktop IPC router and
+its method names are gone, and a running Desktop refuses connections on
+`~/.codex/ipc/ipc.sock`. New: `codex://threads/wake/<id>` resumes a task with
+queued follow-ups through the app server without a window, and the app server
+runs as a separate daemon that outlives the Desktop.
+
+Acceptance criteria for the follow-up:
+
+1. Recovery and the switch preflight report a named, immediate failure when no
+   router answers, instead of waiting out the 90-second IPC startup.
+2. A switch with no recovery targets is verified live on this build,
+   including which account the app-server daemon uses afterwards.
+3. Either a supported owner-discovery and dispatch path on the new
+   architecture is proven live, or recovery stays explicitly unavailable on
+   builds without the router, and the window-helper allowlist is extended only
+   together with a passing live rehearsal.
 
 ### Backlog (from the learning journal; class a = code work possible now)
 

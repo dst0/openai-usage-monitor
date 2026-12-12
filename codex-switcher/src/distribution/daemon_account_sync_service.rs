@@ -33,10 +33,12 @@ impl DaemonAccountSyncService {
         let Some(active_id) = accounts_file.active_account_id.as_deref() else {
             return Some(DesktopBindingRefusal::NoActiveAccount);
         };
+        // The first entry with the active id is the active account.
         let Some(active) = accounts_file
             .accounts
             .iter()
-            .find(|account| account.id == active_id && account.tokens == *auth_tokens)
+            .find(|account| account.id == active_id)
+            .filter(|account| account.tokens == *auth_tokens)
         else {
             return Some(DesktopBindingRefusal::ActiveAccountDiffers);
         };

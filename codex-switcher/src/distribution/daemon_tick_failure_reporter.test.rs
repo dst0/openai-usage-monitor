@@ -96,3 +96,27 @@ fn causes_are_sanitized_before_logging_and_comparison() {
     );
     assert!(reporter.holds_watchdog());
 }
+
+#[test]
+fn a_changed_binding_reason_is_a_changed_cause_and_survives_redaction() {
+    let rotated = format!("{SYNC} (reason=rotated_token_without_identity_proof)");
+    let api_key = format!("{SYNC} (reason=auth_mode_not_chatgpt)");
+    let mut reporter = DaemonTickFailureReporter::default();
+    let start = Instant::now();
+    assert_eq!(
+        reporter.observe(Some(&rotated), start),
+        vec![format!("Daemon tick failed: {rotated}")]
+    );
+    reporter.observe(Some(&rotated), start + Duration::from_secs(3));
+    assert!(reporter.holds_watchdog());
+    let lines = reporter.observe(Some(&api_key), start + Duration::from_secs(6));
+    assert_eq!(
+        lines,
+        vec![
+            format!("Daemon tick failure changed after consecutive=2 failures (unlogged_repeats=1): {rotated}"),
+            format!("Daemon tick failed: {api_key}"),
+        ]
+    );
+    // A new reason starts a new streak, so the watchdog hold restarts.
+    assert!(!reporter.holds_watchdog());
+}

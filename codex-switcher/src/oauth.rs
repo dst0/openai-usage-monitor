@@ -63,12 +63,12 @@ pub fn extract_jwt_metadata_from_tokens(tokens: &AuthTokens) -> (Option<String>,
     (email, plan)
 }
 
-/// Returns the decoded email claim for account binding. This checks
-/// consistency between local token claims; it does not verify JWT signatures.
 /// `consistent_jwt_email` refusals; the daemon maps them to binding reasons.
 pub const TOKEN_EMAIL_UNUSABLE: &str = "Token email identity is unusable";
 pub const TOKEN_EMAILS_CONFLICT: &str = "Token email identities conflict";
 
+/// Returns the decoded email claim for account binding. This checks
+/// consistency between local token claims; it does not verify JWT signatures.
 pub fn consistent_jwt_email(tokens: &AuthTokens) -> Result<Option<String>, String> {
     let id_email = extract_jwt_metadata(tokens.id_token.as_deref()).0;
     let access_email = extract_jwt_metadata(Some(&tokens.access_token)).0;
