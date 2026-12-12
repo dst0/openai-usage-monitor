@@ -137,8 +137,26 @@ fn exemptions_require_their_exact_shape() {
         "cargo -C fmt build\n",
         "cargo build fmt\n",
         "cargo -vV\n",
+        // `cargo audit` without a named lockfile may generate one.
+        "cargo audit\n",
+        "cargo audit --deny warnings\n",
+        "cargo build audit --file Cargo.lock\n",
+        "cargo audit -- --file Cargo.lock\n",
     ] {
         assert_eq!(violations(text).len(), 1, "{text:?}");
+    }
+}
+
+/// `cargo audit --file <lockfile>` reads the committed lockfile and never
+/// resolves or writes one, so it needs no lock flag (cargo-audit rejects one).
+#[test]
+fn auditing_a_named_lockfile_complies() {
+    for text in [
+        "cargo audit --file Cargo.lock\n",
+        "        run: cargo audit --file Cargo.lock\n",
+        "cargo audit --deny warnings --file codex-switcher/Cargo.lock\n",
+    ] {
+        assert_eq!(violations(text), Vec::<String>::new(), "{text:?}");
     }
 }
 

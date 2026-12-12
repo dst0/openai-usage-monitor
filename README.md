@@ -213,6 +213,16 @@ To change dependencies:
 3. Run `cargo test --locked`, then commit `Cargo.toml` and `Cargo.lock` together
    in a dedicated `build/` PR.
 
+The required `🔒 Security & Privacy Scan` job builds `cargo-audit` 0.22.1 with
+the pinned toolchain and runs `cargo audit --file Cargo.lock`, so a RustSec
+vulnerability in the committed lockfile fails every pull request. Unmaintained
+and yanked crates only warn. Run the same check locally before a dependency
+PR:
+
+```bash
+cargo audit --file Cargo.lock
+```
+
 ### 🔌 Integration with the Official Codex Desktop App
 
 The normal OpenAI Codex Desktop installation is the supported Desktop
