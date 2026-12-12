@@ -46,7 +46,13 @@ impl MonitorLogDirectoryReader {
                 }
                 return Ok(names);
             }
-            let name = unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_string_lossy();
+            // readdir's buffer is valid only until the next readdir or the
+            // closedir on this stream, so take an owned copy of the name
+            // before either can run.
+            let name = String::from_utf8_lossy(
+                unsafe { CStr::from_ptr((*entry).d_name.as_ptr()) }.to_bytes(),
+            )
+            .into_owned();
             if name == "." || name == ".." {
                 continue;
             }
@@ -58,7 +64,7 @@ impl MonitorLogDirectoryReader {
                     "Monitor log directory exceeds safety bound",
                 ));
             }
-            names.push(name.into_owned());
+            names.push(name);
         }
     }
 }
