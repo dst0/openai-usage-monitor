@@ -188,9 +188,9 @@ impl DeferredRecoveryService {
                 crate::logger::log(
                     "WARN",
                     "RECOVERY",
-                    &format!(
-                        "DEFERRED_RECOVERY_UNVERIFIED thread={id} reason={}",
-                        super::recovery_error_sanitizer::RecoveryErrorSanitizer::sanitize(&error)
+                    &super::recovery_log_line::RecoveryLogLine::deferred_unverified(
+                        &id,
+                        &super::recovery_error_sanitizer::RecoveryErrorSanitizer::sanitize(&error),
                     ),
                 );
             }

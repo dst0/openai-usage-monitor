@@ -18,6 +18,7 @@ pub mod daemon_tick_report;
 pub mod daemon_tick_service;
 mod daemon_watchdog;
 pub mod desktop_app_session;
+pub mod desktop_binding_refusal;
 mod desktop_external_binding_service;
 pub(crate) mod desktop_session_verification_service;
 pub mod distribution_account_commit_service;

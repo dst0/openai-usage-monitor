@@ -1,3 +1,4 @@
+use super::desktop_binding_refusal::DesktopBindingRefusal;
 use super::log_redaction_service::LogRedactionService;
 use crate::models::{AccountConfig, AccountsFile, AuthJson, AuthTokens};
 use crate::storage::{read_active_auth_json, update_accounts_atomically};
@@ -6,49 +7,55 @@ pub struct DaemonAccountSyncService;
 
 impl DaemonAccountSyncService {
     pub fn active_auth_matches_registry(accounts_file: &AccountsFile, auth: &AuthJson) -> bool {
-        if auth.auth_mode.as_deref() != Some("chatgpt") {
-            return false;
-        }
-        let Some(auth_tokens) = auth.tokens.as_ref() else {
-            return false;
-        };
-        if auth_tokens.access_token.trim().is_empty() {
-            return false;
-        }
-        let Some(active_id) = accounts_file.active_account_id.as_deref() else {
-            return false;
-        };
-        let Ok(auth_email) = crate::oauth::consistent_jwt_email(auth_tokens) else {
-            return false;
+        Self::binding_refusal(accounts_file, auth).is_none()
+    }
+
+    /// The first rule that keeps `auth` from being the registry's active
+    /// account with exactly these tokens, or `None` when it is.
+    pub fn binding_refusal(
+        accounts_file: &AccountsFile,
+        auth: &AuthJson,
+    ) -> Option<DesktopBindingRefusal> {
+        let (auth_tokens, auth_email) = match usable_chatgpt_tokens(auth) {
+            Ok(usable) => usable,
+            Err(refusal) => return Some(refusal),
         };
         let token_matches = accounts_file
             .accounts
             .iter()
             .filter(|account| tokens_overlap(&account.tokens, auth_tokens))
             .count();
-        if token_matches != 1 {
-            return false;
+        match token_matches {
+            0 => return Some(DesktopBindingRefusal::TokenNotSaved),
+            1 => {}
+            _ => return Some(DesktopBindingRefusal::TokenSavedUnderSeveralAccounts),
         }
-        accounts_file
+        let Some(active_id) = accounts_file.active_account_id.as_deref() else {
+            return Some(DesktopBindingRefusal::NoActiveAccount);
+        };
+        let Some(active) = accounts_file
             .accounts
             .iter()
-            .find(|account| account.id == active_id)
-            .is_some_and(|account| {
-                account.tokens == *auth_tokens
-                    && identity_matches(
-                        account,
-                        auth_email.as_deref(),
-                        auth_tokens.account_id.as_deref(),
-                    )
-            })
+            .find(|account| account.id == active_id && account.tokens == *auth_tokens)
+        else {
+            return Some(DesktopBindingRefusal::ActiveAccountDiffers);
+        };
+        (!identity_matches(
+            active,
+            auth_email.as_deref(),
+            auth_tokens.account_id.as_deref(),
+        ))
+        .then_some(DesktopBindingRefusal::ActiveAccountIdentityDiffers)
     }
 
     pub fn verify_live_active_binding(accounts_file: &AccountsFile) -> Result<(), String> {
         let auth = read_active_auth_json()?;
-        if Self::active_auth_matches_registry(accounts_file, &auth) {
-            Ok(())
-        } else {
-            Err("Active Desktop credentials are not bound to one registry account".into())
+        match Self::binding_refusal(accounts_file, &auth) {
+            None => Ok(()),
+            Some(refusal) => Err(format!(
+                "Active Desktop credentials are not bound to one registry account (reason={})",
+                refusal.code()
+            )),
         }
     }
 
@@ -56,19 +63,17 @@ impl DaemonAccountSyncService {
         accounts_file: &mut AccountsFile,
         active_auth: &AuthJson,
     ) -> bool {
-        if active_auth.auth_mode.as_deref() != Some("chatgpt") {
-            return false;
-        }
-        let Some(auth_tokens) = active_auth.tokens.as_ref() else {
-            return false;
-        };
-        if auth_tokens.access_token.trim().is_empty() {
-            return false;
-        }
+        Self::try_sync_active_tokens(accounts_file, active_auth).unwrap_or(false)
+    }
 
-        let Ok(auth_email) = crate::oauth::consistent_jwt_email(auth_tokens) else {
-            return false;
-        };
+    /// Saves the live Desktop tokens to their own registry account (adding a
+    /// newly signed-in account) and makes it active. `Ok(false)` means
+    /// nothing changed; `Err` names the rule that refused the tokens.
+    pub fn try_sync_active_tokens(
+        accounts_file: &mut AccountsFile,
+        active_auth: &AuthJson,
+    ) -> Result<bool, DesktopBindingRefusal> {
+        let (auth_tokens, auth_email) = usable_chatgpt_tokens(active_auth)?;
         let (_, auth_plan) = crate::oauth::extract_jwt_metadata_from_tokens(auth_tokens);
         let auth_account_id = auth_tokens.account_id.as_deref();
         let matched_idx = crate::setup::find_existing_account_idx(
@@ -91,7 +96,7 @@ impl DaemonAccountSyncService {
             })
             .collect();
         if token_matches.len() > 1 {
-            return false;
+            return Err(DesktopBindingRefusal::TokenSavedUnderSeveralAccounts);
         }
 
         if let Some(idx) = matched_idx {
@@ -100,11 +105,14 @@ impl DaemonAccountSyncService {
                 && auth_account_id
                     .and_then(real_workspace)
                     .is_some_and(|workspace| account_workspace(candidate) == Some(workspace));
-            if (token_matches.is_empty() && !strong_identity_pair)
-                || token_matches.first().is_some_and(|matched| *matched != idx)
-                || !identity_matches(candidate, auth_email.as_deref(), auth_account_id)
-            {
-                return false;
+            if token_matches.is_empty() && !strong_identity_pair {
+                return Err(DesktopBindingRefusal::RotatedTokenWithoutIdentityProof);
+            }
+            if token_matches.first().is_some_and(|matched| *matched != idx) {
+                return Err(DesktopBindingRefusal::TokenSavedUnderOtherAccount);
+            }
+            if !identity_matches(candidate, auth_email.as_deref(), auth_account_id) {
+                return Err(DesktopBindingRefusal::SavedIdentityDiffers);
             }
             let acc = &mut accounts_file.accounts[idx];
             let mut changed = false;
@@ -135,12 +143,14 @@ impl DaemonAccountSyncService {
                     changed = true;
                 }
             }
-            return changed;
+            return Ok(changed);
         }
 
-        if auth_email.as_deref().is_none_or(|email| !real_email(email)) || !token_matches.is_empty()
-        {
-            return false;
+        if auth_email.as_deref().is_none_or(|email| !real_email(email)) {
+            return Err(DesktopBindingRefusal::UnknownAccountWithoutEmail);
+        }
+        if !token_matches.is_empty() {
+            return Err(DesktopBindingRefusal::TokenSavedUnderOtherAccount);
         }
 
         let added_id = crate::setup::add_account_to_accounts_file(
@@ -163,7 +173,7 @@ impl DaemonAccountSyncService {
             &format!("New Account Added: {added_id}"),
             &format!("Auto-saved {added_email} from Codex app"),
         );
-        true
+        Ok(true)
     }
 
     pub fn sync_active_tokens(accounts_file: &mut AccountsFile) -> Result<bool, String> {
@@ -180,11 +190,17 @@ impl DaemonAccountSyncService {
             // Re-read both registry and active auth under codex.lock. Browser
             // re-login's auth CAS and registry save take the same lock order.
             let active_auth = read_active_auth_json()?;
-            changed = Self::sync_active_tokens_from_auth_obj(registry, &active_auth);
-            if !Self::active_auth_matches_registry(registry, &active_auth) {
-                return Err("Active Desktop credentials could not be uniquely synchronized".into());
+            let synced = Self::try_sync_active_tokens(registry, &active_auth);
+            changed = synced == Ok(true);
+            match Self::binding_refusal(registry, &active_auth) {
+                None => Ok(()),
+                // The sync's own refusal says more than the binding check it
+                // left failing (an unsaved rotation reads as an unsaved token).
+                Some(refusal) => Err(format!(
+                    "Active Desktop credentials could not be uniquely synchronized (reason={})",
+                    synced.err().unwrap_or(refusal).code()
+                )),
             }
-            Ok(())
         })?;
         *accounts_file = fresh;
         Ok(changed)
@@ -212,6 +228,23 @@ impl DaemonAccountSyncService {
             }
         }
     }
+}
+
+/// The live ChatGPT tokens and their one consistent email claim.
+fn usable_chatgpt_tokens(
+    auth: &AuthJson,
+) -> Result<(&AuthTokens, Option<String>), DesktopBindingRefusal> {
+    if auth.auth_mode.as_deref() != Some("chatgpt") {
+        return Err(DesktopBindingRefusal::AuthModeNotChatGpt);
+    }
+    let tokens = auth
+        .tokens
+        .as_ref()
+        .filter(|tokens| !tokens.access_token.trim().is_empty())
+        .ok_or(DesktopBindingRefusal::NoAccessToken)?;
+    let email = crate::oauth::consistent_jwt_email(tokens)
+        .map_err(|error| DesktopBindingRefusal::from_email_claim_error(&error))?;
+    Ok((tokens, email))
 }
 
 fn real_email(email: &str) -> bool {

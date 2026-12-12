@@ -65,6 +65,10 @@ pub fn extract_jwt_metadata_from_tokens(tokens: &AuthTokens) -> (Option<String>,
 
 /// Returns the decoded email claim for account binding. This checks
 /// consistency between local token claims; it does not verify JWT signatures.
+/// `consistent_jwt_email` refusals; the daemon maps them to binding reasons.
+pub const TOKEN_EMAIL_UNUSABLE: &str = "Token email identity is unusable";
+pub const TOKEN_EMAILS_CONFLICT: &str = "Token email identities conflict";
+
 pub fn consistent_jwt_email(tokens: &AuthTokens) -> Result<Option<String>, String> {
     let id_email = extract_jwt_metadata(tokens.id_token.as_deref()).0;
     let access_email = extract_jwt_metadata(Some(&tokens.access_token)).0;
@@ -77,7 +81,7 @@ pub fn consistent_jwt_email(tokens: &AuthTokens) -> Result<Option<String>, Strin
             || email.eq_ignore_ascii_case("user@openai.com")
             || email.eq_ignore_ascii_case("current-user")
         {
-            return Err("Token email identity is unusable".into());
+            return Err(TOKEN_EMAIL_UNUSABLE.into());
         }
     }
     if id_email
@@ -85,7 +89,7 @@ pub fn consistent_jwt_email(tokens: &AuthTokens) -> Result<Option<String>, Strin
         .zip(access_email.as_deref())
         .is_some_and(|(id, access)| !id.trim().eq_ignore_ascii_case(access.trim()))
     {
-        return Err("Token email identities conflict".into());
+        return Err(TOKEN_EMAILS_CONFLICT.into());
     }
     Ok(id_email
         .or(access_email)

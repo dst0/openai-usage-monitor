@@ -116,10 +116,18 @@ fn log_active_audit(
     audit_log: Option<&mut DaemonAuditLog>,
     now: Instant,
 ) {
-    let sprint = account.last_primary_percentage;
-    let weekly = account.last_weekly_percentage.unwrap_or(100.0);
+    // The registry stores capacity (window percent times the plan multiplier);
+    // the line reports each window's percent and the multiplier apart.
+    let multiplier = account.effective_multiplier();
+    let sprint = account.last_primary_percentage / multiplier;
+    let weekly = account
+        .last_weekly_percentage
+        .map_or(100.0, |weekly| weekly / multiplier);
     let credits = account.last_credits.unwrap_or(0);
-    let key = format!("{}|{sprint:.1}|{weekly:.1}|{credits}", account.id);
+    let key = format!(
+        "{}|{sprint:.1}|{weekly:.1}|{multiplier}|{credits}",
+        account.id
+    );
     if audit_log.is_some_and(|audit_log| !audit_log.should_write(key, now)) {
         return;
     }
@@ -127,7 +135,8 @@ fn log_active_audit(
         "INFO",
         "AUDIT",
         &format!(
-            "Active sprint={sprint:.1}% weekly={weekly:.1}% credits={credits} account_ref={}",
+            "Active sprint={sprint:.1}% weekly={weekly:.1}% multiplier={multiplier} \
+             credits={credits} account_ref={}",
             LogRedactionService::sanitize_field("account_id", &account.id),
         ),
     );
