@@ -203,7 +203,7 @@ jobs:
   security-scan:
     name: 🔒 Security & Privacy Scan
     runs-on: macos-15
-    timeout-minutes: 10
+    timeout-minutes: 25
     steps:
       - name: Checkout Code
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -218,3 +218,19 @@ jobs:
             exit 1
           fi
           echo "✅ Security scan clean."
+
+      # The pinned toolchain from codex-switcher/rust-toolchain.toml builds an
+      # exact cargo-audit release from that release's own lockfile.
+      - name: Install cargo-audit
+        if: ${{ !cancelled() }}
+        working-directory: codex-switcher
+        run: |
+          rustup toolchain install
+          cargo install cargo-audit --locked --version 0.22.1
+
+      # Fails on any RustSec vulnerability in the committed Cargo.lock.
+      # Unmaintained and yanked crates are reported as warnings.
+      - name: Audit Rust Dependencies
+        if: ${{ !cancelled() }}
+        working-directory: codex-switcher
+        run: cargo audit --file Cargo.lock

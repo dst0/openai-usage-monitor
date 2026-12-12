@@ -14,8 +14,9 @@
 //! contains `CARGO` (`$CARGO`, `"${MY_CARGO}"`) is the command word. A flag
 //! after a bare `--` belongs to the program cargo runs, not to cargo. Shapes
 //! that never resolve dependencies are exempt: `cargo --version`, `cargo -V`,
-//! `cargo clippy --version`, any `cargo fmt` (which rejects `--locked`), and
-//! lookups such as `command -v cargo`.
+//! `cargo clippy --version`, any `cargo fmt` (which rejects `--locked`),
+//! `cargo audit --file <lockfile>` (reads only that file and rejects
+//! `--locked`), and lookups such as `command -v cargo`.
 //!
 //! Known limits, for the owner's own files rather than hostile input:
 //! - Missed: a command built at run time (`eval "$cmd"`, a cargo alias, a
@@ -249,8 +250,16 @@ fn own_arguments(args: &[String]) -> Vec<&str> {
 fn is_locked_or_exempt(args: &[String]) -> bool {
     let own = own_arguments(args);
     own.first() == Some(&"fmt")
+        || audits_a_named_lockfile(&own)
         || VERSION_QUERIES.contains(&own.as_slice())
         || own.iter().any(|a| LOCK_FLAGS.contains(a))
+}
+
+/// `cargo audit --file <lockfile>` only reads the named lockfile. Without
+/// `--file`, cargo-audit generates a lockfile when none exists, so the bare
+/// form is not exempt; it also rejects `--locked`.
+fn audits_a_named_lockfile(own: &[&str]) -> bool {
+    own.first() == Some(&"audit") && own.contains(&"--file")
 }
 
 #[cfg(test)]

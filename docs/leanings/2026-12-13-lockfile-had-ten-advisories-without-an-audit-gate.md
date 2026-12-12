@@ -1,0 +1,22 @@
+# 2026-12-13 — Lockfile had ten advisories without an audit gate
+
+- **Status:** Resolved
+- **Task/context:** A vulnerability sweep across the owner's repositories reported `codex-switcher/Cargo.lock` on `main`.
+- **Unexpected observation or failure:** `cargo audit` found 10 RustSec vulnerabilities and 6 warnings in the committed lockfile, although every CI check was green. Affected: `rustls` 0.23.45 (four advisories, including TLS secrets in `Debug` output), `rustls-webpki` 0.103.15, `webpki-roots` 1.0.9 (two copies of the crate in the graph), `serde_json` 1.0.151 (three), and `url` 2.5.8. The warnings: `chrono` unmaintained, and yanked `serde`/`serde_core`/`serde_derive` 1.0.229, `pin-project-lite` 0.2.17, `yoke-derive` 0.8.3.
+- **Evidence:** `cargo audit --file Cargo.lock` with cargo-audit 0.22.1 against the RustSec database of 2026-12-13.
+- **Approaches tried:**
+  - **Attempt:** `cargo update` of the whole graph.
+    - **Outcome:** Did not use
+    - **Why:** The lockfile policy moves only the crates a change means to move.
+  - **Attempt:** `cargo update -p` for each affected or yanked crate. `webpki-roots` needed both `@1.0.9` and `@0.26.11`, because `ureq` reaches 1.x through the 0.26 shim.
+    - **Outcome:** Worked
+    - **Why:** 0 vulnerabilities remain; the only warning left is `chrono` (unmaintained, no fixed release; replacing it is a separate change).
+  - **Attempt:** Run `cargo audit` in CI.
+    - **Outcome:** Worked after a policy exemption
+    - **Why:** The locked-cargo scan requires `--locked` on every cargo command, and cargo-audit rejects that flag. With `--file` it only reads the named lockfile (without it, cargo-audit may generate one), so `cargo audit --file <lockfile>` is exempt like `cargo fmt`.
+- **Root cause:** CI checked builds against the committed lockfile but never checked the lockfile against the advisory database.
+- **Resolution:** Updated the crates, added `Install cargo-audit` and `Audit Rust Dependencies` to the required security job, and documented the exemption.
+- **Verification:** `cargo audit --file Cargo.lock` passes locally. `auditing_a_named_lockfile_complies` and the extended `exemptions_require_their_exact_shape` cover the exemption. The full Rust suite and Clippy pass on the updated lockfile.
+- **Prevention/follow-up:** The required job now fails on any new advisory. Replace `chrono` when a maintained alternative is chosen.
+- **Reusable learning:** A committed lockfile needs a recurring advisory check as well as `--locked` builds; pin the auditor's version and build it with its own lockfile.
+- **References:** `.github/workflows/ci.yml`, `codex-switcher/tests/ci_workflow_policy/locked_cargo.rs`, README "Dependency lockfile policy".
