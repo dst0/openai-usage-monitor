@@ -163,6 +163,10 @@ impl AppLifecycle for CheckpointObservingLifecycle {
     fn notify_distribution_complete(&self) {
         self.inner.notify_distribution_complete();
     }
+
+    fn report_app_server_daemon_after_account_change(&self) {
+        self.inner.report_app_server_daemon_after_account_change();
+    }
 }
 
 fn unavailable_recovery_channel() -> Result<(), String> {

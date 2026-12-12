@@ -627,3 +627,88 @@ fn cli_binding_reconciliation_rejects_a_different_desktop_account() {
     assert!(result.is_err());
     assert_eq!(std::fs::read(&marker).unwrap(), original);
 }
+
+fn three_account_env(name: &str, active_cli: Option<&str>, active_app: Option<&str>) -> TestEnv {
+    let env = TestEnv::new(name);
+    env.populate(
+        vec![
+            TestAccountSpec {
+                id: "old",
+                email: "old@example.com",
+                plan: "plus",
+                ..TestAccountSpec::default()
+            }
+            .build(),
+            TestAccountSpec {
+                id: "app",
+                email: "app@example.com",
+                plan: "team",
+                sprint_pct: 90.0,
+                ..TestAccountSpec::default()
+            }
+            .build(),
+            TestAccountSpec {
+                id: "cli",
+                email: "cli@example.com",
+                plan: "pro",
+                sprint_pct: 80.0,
+                ..TestAccountSpec::default()
+            }
+            .build(),
+        ],
+        active_cli,
+        active_app,
+    );
+    env
+}
+
+#[test]
+fn a_committed_account_change_checks_the_app_server_daemon_once() {
+    let _env = three_account_env("daemon_report_after_change", Some("old"), None);
+    let mock = Arc::new(MockAppLifecycle::new(false));
+    let outcome = DistributionCoordinator::with_lifecycle(mock.clone())
+        .execute(DistributionRequest::auto("quota_exhausted"))
+        .unwrap();
+    assert_eq!(outcome.status, DistributionStatus::Success);
+    assert_ne!(outcome.target_cli_id, outcome.current_cli_id);
+    assert_eq!(mock.app_server_daemon_reports.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_running_desktop_switch_checks_the_app_server_daemon_once() {
+    let _env = three_account_env("daemon_report_running", Some("old"), Some("old"));
+    let mock = Arc::new(MockAppLifecycle::new(true));
+    let outcome = DistributionCoordinator::with_lifecycle(mock.clone())
+        .execute(DistributionRequest::auto("quota_exhausted"))
+        .unwrap();
+    assert_eq!(outcome.status, DistributionStatus::Success);
+    assert!(outcome.restarted_desktop);
+    assert_eq!(mock.app_server_daemon_reports.load(Ordering::SeqCst), 1);
+}
+
+#[test]
+fn a_failed_account_change_does_not_check_the_app_server_daemon() {
+    let _env = three_account_env("daemon_report_failed", Some("old"), Some("old"));
+    let mock = Arc::new(MockAppLifecycle::new(true));
+    *mock.stop_error.lock().unwrap() = Some("Desktop did not exit".into());
+    let result = DistributionCoordinator::with_lifecycle(mock.clone())
+        .execute(DistributionRequest::auto("quota_exhausted"));
+    let failed_at_stop = match result {
+        Err(error) => error.contains("Desktop did not exit"),
+        Ok(outcome) => outcome.status != DistributionStatus::Success,
+    };
+    assert!(failed_at_stop, "the switch must fail at the stop step");
+    assert_eq!(mock.stop_calls.load(Ordering::SeqCst), 1);
+    assert_eq!(mock.app_server_daemon_reports.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn an_already_optimal_distribution_does_not_check_the_app_server_daemon() {
+    let _env = three_account_env("daemon_report_no_change", Some("app"), Some("app"));
+    let mock = Arc::new(MockAppLifecycle::new(true));
+    let outcome = DistributionCoordinator::with_lifecycle(mock.clone())
+        .execute(DistributionRequest::auto("quota_exhausted"))
+        .unwrap();
+    assert_eq!(outcome.target_cli_id, outcome.current_cli_id);
+    assert_eq!(mock.app_server_daemon_reports.load(Ordering::SeqCst), 0);
+}

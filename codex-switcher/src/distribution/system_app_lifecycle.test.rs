@@ -97,3 +97,18 @@ fn lifecycle_capture_uses_banner_pid_birth_and_real_snapshot_parser() {
         .contains("--expected-pid 4242 --expected-birth 1726789012:000007"));
     std::fs::remove_dir_all(root).unwrap();
 }
+
+#[test]
+fn the_system_lifecycle_reports_the_app_server_daemon_under_distribution() {
+    let home = crate::storage::test_codex_home::TestCodexHome::new("daemon-distribution");
+    crate::distribution::monitor_log_lifecycle_lock::MonitorLogLifecycleLock::ensure(home.path())
+        .unwrap();
+    // An unreadable record is reported without a kernel lookup.
+    std::fs::create_dir_all(home.path().join("app-server-daemon/daemon.pid")).unwrap();
+    SystemAppLifecycle::default().report_app_server_daemon_after_account_change();
+    let log = std::fs::read_to_string(home.path().join("log/switcher.log")).unwrap();
+    assert!(
+        log.contains("[WARN] [DISTRIBUTION] APP_SERVER_DAEMON_UNVERIFIED"),
+        "{log}"
+    );
+}

@@ -30,6 +30,13 @@ seconds (`DESKTOP_IPC_ROUTER_STARTUP_GRACE`) is reported as
 `DESKTOP_IPC_ROUTER_ABSENT` at once by recovery, the switch preflight, and the
 window-task restore wait; recovery then keeps no deferred retry for the target,
 and the window-task restore proceeds without the router wait.
+The Codex CLI's managed app-server daemon (`codex app-server --managed-daemon`,
+pid record `~/.codex/app-server-daemon/daemon.pid`) refuses another account's
+`auth.json` and keeps the previous account until it restarts; it cannot
+overwrite switched credentials. After a committed account change the Monitor
+names it (`APP_SERVER_DAEMON_ON_PREVIOUS_ACCOUNT pid=<pid>`, or
+`APP_SERVER_DAEMON_UNVERIFIED`) with `codex app-server daemon restart`, and
+never signals it itself.
 Desktop and CLI read the same `auth.json`, so their targets must select the same
 account even when Desktop is closed and may launch later. Explicit split
 requests are rejected; CLI-only credential writes are rejected while Desktop
@@ -669,7 +676,7 @@ Verify the exact built app signature and running process after installation.
 - `~/.codex/accounts.json`: Configured accounts database, multipliers, and cached quota metrics (0600 permissions).
 - `~/.codex/usage-status.json`: Real-time quota snapshot with a CLI auth-file identity; the macOS Menu Bar app rejects CLI quota attribution after `auth.json` changes.
 - `~/.codex/desktop-app-session.json`: Private exact-process APP account marker and expected CLI account; stale or unbound records are not authority.
-- `~/.codex/ipc/` and `~/.codex/app-server-daemon/`: Official Codex Desktop IPC and app-server runtime state (preserved by the Monitor uninstaller).
+- `~/.codex/ipc/` and `~/.codex/app-server-daemon/`: Official Codex Desktop IPC and the Codex CLI's managed app-server daemon state (preserved by the Monitor uninstaller).
 - `~/.codex/thread-writer-locks/`: Active flock files held by Codex worker threads.
 - `~/.codex/state_5.sqlite`: Thread metadata database used by the thread detection engine.
 - `~/.codex/sessions/` and `~/.codex/archived_sessions/`: Desktop-owned session rollouts. Codex replaces a rollout that has not changed for about a week with `rollout-*.jsonl.zst`; `state_5.sqlite` keeps naming the plain path of an unarchived thread, and a task that continues is written as a plain file again. The Monitor reads plain rollouts only and never writes either form.

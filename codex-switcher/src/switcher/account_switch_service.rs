@@ -7,6 +7,7 @@ use super::account_target_resolver::resolve_account_with_sync;
 use super::codex_availability_service::CodexAvailabilityService;
 use super::desktop_session_binding_service::DesktopSessionBindingService;
 use super::direct_switch_journal::{reconcile_pending_direct_switch, DirectSwitchJournal};
+use super::managed_app_server_daemon_notice::ManagedAppServerDaemonNotice;
 use super::restart_window_task_service::RestartWindowTaskService;
 use super::switch_restart_target_service::SwitchRestartTargetService;
 use super::*;
@@ -159,6 +160,7 @@ pub(super) fn switch_to_account_with(
         }
     }
 
+    let previous_active = accounts_file.active_account_id.clone();
     let (previous_auth, committed_auth) = AccountSwitchAuthService::replace(
         &target_account,
         app_was_running,
@@ -181,6 +183,11 @@ pub(super) fn switch_to_account_with(
     }
     AccountSwitchCommitService::verify_auth_after_commit(&committed_auth)?;
     DirectSwitchJournal::verify_target_and_clear(&crate::storage::codex_home())?;
+    ManagedAppServerDaemonNotice::when_account_changed(
+        previous_active.as_deref(),
+        &target_account.id,
+        || ManagedAppServerDaemonNotice::report_after_account_change(trigger.as_category()),
+    );
 
     // 5. Relaunch the desktop first, then dispatch through its own queue/UI.
     // A separate `codex exec resume` process would own the thread writer lock

@@ -251,6 +251,17 @@ because no later attempt could reach an owner. The window-task restore after a
 relaunch goes on without the router wait and relies on its own link retries and
 Copy deeplink checks (`WINDOW_RESTORE_WITHOUT_IPC_ROUTER` in `switcher.log`).
 
+The Codex CLI may also run a long-lived managed app-server daemon
+(`codex app-server --managed-daemon`, started by an interactive `codex` run or
+`codex app-server daemon start`). It cannot overwrite switched credentials,
+but it keeps the previous account until it restarts. After a switch that
+changed the account, `cxi switch` and account distribution print and log
+`APP_SERVER_DAEMON_ON_PREVIOUS_ACCOUNT pid=<pid>` when that daemon started
+before the switch finished (or `APP_SERVER_DAEMON_UNVERIFIED` when its pid
+record cannot be checked); run `codex app-server daemon restart` (it lets running CLI
+turns finish within its shutdown grace, then resumes its loaded tasks) when you
+want CLI sessions that use it on the new account. The Monitor never stops it.
+
 ChatGPT Desktop and `cxi` share one `auth.json`. An APP/CLI split is unsafe
 even while Desktop is closed because its next launch reads the CLI credential.
 Both targets must select the same account; changing the CLI credential alone
@@ -1013,7 +1024,7 @@ The Monitor stores its account registry, status cache, and recovery journals in
 ### Shared with official Codex Desktop (never removed by the uninstaller)
 
 - `~/.codex/auth.json` — Active credentials used by Codex CLI and `ChatGPT.app` (strict `0600` permissions).
-- `~/.codex/ipc/`, `app-server-daemon/`, `state_5.sqlite`, `queue_1.sqlite`, `sessions/`, and `thread-writer-locks/` — Desktop IPC, app-server, thread, queue, session, and writer-lock state.
+- `~/.codex/ipc/`, `app-server-daemon/`, `state_5.sqlite`, `queue_1.sqlite`, `sessions/`, and `thread-writer-locks/` — Desktop IPC, the CLI's managed app-server daemon, thread, queue, session, and writer-lock state.
 - `~/.codex/config.toml` — User configuration; the uninstaller removes only the exact three-line skill entries that point to this installation's `~/.codex/skills/{cxi,codex-mon}/SKILL.md` paths.
 
 ---
