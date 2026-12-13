@@ -1,3 +1,4 @@
+use super::distribution_plan::DistributionPlan;
 use super::saved_identity::SavedIdentity;
 use crate::models::{AccountConfig, AccountsFile};
 
@@ -14,6 +15,22 @@ impl SameSignInSwitchGuard {
     /// The pre-signal phase an automatic distribution's backoff keys on.
     pub const PHASE: &'static str = "same_sign_in_workspace";
 
+    /// Checks both the CLI and the Desktop move of a distribution plan.
+    pub fn plan_refusal(accounts: &AccountsFile, plan: &DistributionPlan) -> Option<String> {
+        Self::refusal(
+            accounts,
+            plan.current_cli_id.as_deref(),
+            plan.target_cli_id.as_deref(),
+        )
+        .or_else(|| {
+            Self::refusal(
+                accounts,
+                plan.current_app_id.as_deref(),
+                plan.target_app_id.as_deref(),
+            )
+        })
+    }
+
     pub fn refusal(
         accounts: &AccountsFile,
         current: Option<&str>,
@@ -26,13 +43,15 @@ impl SameSignInSwitchGuard {
         };
         let current = find(current?)?;
         let target = find(target?)?;
-        Self::same_sign_in(current, target).then(|| {
-            format!(
-                "Account '{}' is another workspace of the active ChatGPT sign-in. Switch the \
-                 workspace in ChatGPT; the Monitor follows the selected workspace.",
-                target.display_name()
-            )
-        })
+        // The message names no account: it reaches logs as well as the user.
+        if !Self::same_sign_in(current, target) {
+            return None;
+        }
+        Some(
+            "The target account is another workspace of the active ChatGPT sign-in. Switch the \
+             workspace in ChatGPT; the Monitor follows the selected workspace."
+                .to_string(),
+        )
     }
 
     /// Two saved accounts of one email in different workspaces whose tokens
@@ -70,3 +89,7 @@ impl SameSignInSwitchGuard {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "same_sign_in_switch_guard.test.rs"]
+mod tests;

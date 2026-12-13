@@ -13,8 +13,17 @@ use crate::storage::{
 use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
+/// The bound registry, with Team still on a refresh token Desktop rotated
+/// away before the switch handoff saved the latest one.
 fn seed(env: &TestEnv) {
-    save_accounts(&bound_registry()).unwrap();
+    let mut file = bound_registry();
+    let team_id = id_of(EMAIL, TEAM);
+    for account in &mut file.accounts {
+        if account.id == team_id {
+            account.tokens.refresh_token = Some("rt-login-a-0".into());
+        }
+    }
+    save_accounts(&file).unwrap();
     write_active_auth_json(&live_after_switch()).unwrap();
     assert!(!env.home().join("distribution-journal.json").exists());
 }
@@ -109,4 +118,25 @@ fn automatic_candidates_skip_other_workspaces_of_the_active_sign_in() {
     let colleague = colleague_account().id;
     assert_eq!(reason_of(&colleague), None);
     assert_eq!(plan.target_cli_id, Some(colleague));
+}
+
+#[test]
+fn automatic_candidates_skip_other_workspaces_of_the_desktop_sign_in() {
+    // Desktop holds the shared sign-in on Plus while the CLI account is the
+    // colleague's (a split the transaction refuses, but the plan may see).
+    let file = bound_registry();
+    let colleague = colleague_account().id;
+    let plan = super::distribution_decision_service::DistributionDecisionService::new().evaluate(
+        &file,
+        Some(&id_of(EMAIL, PLUS)),
+        Some(&colleague),
+        true,
+        &DistributionRequest::auto("sprint exhausted"),
+    );
+    let team = plan
+        .evaluated_candidates
+        .iter()
+        .find(|candidate| candidate.account_id == id_of(EMAIL, TEAM))
+        .unwrap();
+    assert_eq!(team.skip_reason.as_deref(), Some("same_sign_in_workspace"));
 }

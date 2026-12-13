@@ -57,7 +57,7 @@ pub(super) fn switch_to_account_with(
     if let Some(refusal) = SameSignInSwitchGuard::refusal(
         &accounts_file,
         accounts_file.active_account_id.as_deref(),
-        Some(&target_account.id),
+        Some(target_account.id.as_str()),
     ) {
         return Err(refusal);
     }

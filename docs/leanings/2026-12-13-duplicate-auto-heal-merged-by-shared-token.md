@@ -12,8 +12,8 @@
     - **Outcome:** Worked
     - **Why:** A real workspace is part of the canonical account identity, so two different ones are never duplicates, while a legacy entry without its own workspace still merges.
 - **Root cause:** Token equality was treated as proof of one account, which held only while each sign-in had one workspace.
-- **Resolution:** `deduplicate_accounts` filters out candidates whose real workspace differs before matching.
-- **Verification:** `codex-switcher/src/setup/account_deduplication.test.rs` and `the_daemon_saves_the_binding_and_the_registry_keeps_both_workspaces`.
+- **Resolution:** `deduplicate_accounts` filters out candidates whose real workspace differs before matching, and leaves an entry without a workspace of its own unmerged when several workspaces hold its refresh or ID token (it cannot tell which one it duplicates).
+- **Verification:** the three tests in `codex-switcher/src/setup/account_deduplication.test.rs` and `the_daemon_saves_the_binding_and_the_registry_keeps_both_workspaces`.
 - **Prevention/follow-up:** None.
 - **Reusable learning:** When identity rules change, check every path that merges or deduplicates records, not only the paths that bind them.
 - **References:** `codex-switcher/src/setup/account_deduplication.rs`, `2026-12-13-desktop-workspace-switch-shares-one-sign-in.md`.

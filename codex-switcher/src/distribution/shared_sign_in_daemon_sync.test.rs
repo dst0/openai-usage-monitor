@@ -249,3 +249,48 @@ fn binding_requires_the_selected_workspace_to_be_active_with_the_live_tokens() {
     file.active_account_id = Some(id_of(EMAIL, TEAM));
     assert_eq!(refusal(&file, &live), Some("active_account_differs"));
 }
+
+#[test]
+fn binding_after_a_failing_streak_replaces_the_stale_refresh_token_everywhere() {
+    // Desktop rotated the sign-in's refresh token while every tick failed,
+    // so the Team account still holds an older, already used one.
+    let mut team = team_account();
+    team.tokens.refresh_token = Some("rt-login-a-0".into());
+    let mut file = registry(vec![team, plus_account(), colleague_account()], TEAM);
+    let live = live_after_switch();
+
+    assert_eq!(sync(&mut file, &live), Ok(true));
+
+    let live_refresh = SignIn::team_login().refresh;
+    assert_eq!(refresh_of(&file, EMAIL, TEAM), Some(live_refresh.clone()));
+    assert_eq!(refresh_of(&file, EMAIL, PLUS), Some(live_refresh));
+    assert_eq!(
+        find(&file, EMAIL, TEAM).tokens.access_token,
+        team_account().tokens.access_token
+    );
+}
+
+#[test]
+fn the_replaced_sign_in_of_the_selected_account_reaches_no_other_workspace() {
+    // Plus held a separate sign-in (login B), also saved for Edu.
+    let edu = account(
+        EMAIL,
+        EDU,
+        "edu",
+        SignIn::plus_login().tokens(EDU, "edu", "edu-1"),
+    );
+    let mut file = registry(vec![team_account(), plus_account(), edu.clone()], TEAM);
+
+    assert_eq!(sync(&mut file, &live_after_switch()), Ok(true));
+
+    let old_plus_refresh = plus_account().tokens.refresh_token;
+    assert_ne!(refresh_of(&file, EMAIL, TEAM), old_plus_refresh);
+    assert_eq!(find(&file, EMAIL, EDU).tokens, edu.tokens);
+
+    // Edu then holding the live refresh token is another sign-in's copy.
+    let mut file = bound_registry();
+    let mut edu = edu;
+    edu.tokens.refresh_token = Some(SignIn::team_login().refresh);
+    file.accounts.push(edu);
+    assert_refused(file, &live_after_switch(), "login_owner_differs");
+}

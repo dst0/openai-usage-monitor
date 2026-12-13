@@ -132,7 +132,7 @@ impl ActiveAuthRegistrySyncService {
         }
         let mut changed = sign_in
             .as_ref()
-            .is_some_and(|sign_in| sign_in.share_refresh_token(&mut accounts.accounts, &siblings));
+            .is_some_and(|sign_in| sign_in.share_sign_in(&mut accounts.accounts, &siblings));
         let account = &mut accounts.accounts[index];
         if account.tokens != *tokens {
             account.tokens = tokens.clone();

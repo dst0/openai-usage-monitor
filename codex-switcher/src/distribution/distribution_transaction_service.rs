@@ -81,23 +81,12 @@ impl DistributionTransactionService {
             plan.target_app_id.as_deref(),
             plan.target_cli_id.as_deref(),
         )?;
-        for (current, target) in [
-            (
-                plan.current_cli_id.as_deref(),
-                plan.target_cli_id.as_deref(),
-            ),
-            (
-                plan.current_app_id.as_deref(),
-                plan.target_app_id.as_deref(),
-            ),
-        ] {
-            if let Some(message) = SameSignInSwitchGuard::refusal(&accounts_file, current, target) {
-                return Err(DistributionPreSignalFailure {
-                    phase: SameSignInSwitchGuard::PHASE,
-                    message,
-                }
-                .into());
+        if let Some(message) = SameSignInSwitchGuard::plan_refusal(&accounts_file, plan) {
+            return Err(DistributionPreSignalFailure {
+                phase: SameSignInSwitchGuard::PHASE,
+                message,
             }
+            .into());
         }
         DistributionSharedAuthGuard::before_journal(self.lifecycle.as_ref(), plan)?;
         if plan.restart_required {

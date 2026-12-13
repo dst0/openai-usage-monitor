@@ -15,8 +15,7 @@ impl SharedSignInSyncService {
         sign_in: &SharedSignIn,
     ) -> Result<bool, DesktopBindingRefusal> {
         let binding = sign_in.binding(&accounts_file.accounts)?;
-        let mut changed =
-            sign_in.share_refresh_token(&mut accounts_file.accounts, &binding.siblings);
+        let mut changed = sign_in.share_sign_in(&mut accounts_file.accounts, &binding.siblings);
         let index = match binding.selected {
             Some(index) => index,
             None => {

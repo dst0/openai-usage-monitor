@@ -62,11 +62,10 @@ fn reconcile_still_refuses_a_token_of_another_email_or_login_owner() {
     colleague.tokens.refresh_token = Some(SignIn::team_login().refresh);
     let mut other_owner = team_account();
     other_owner.tokens = with_login_owner(other_owner.tokens, Some("login-owner-z"));
-    for file in [
+    for mut file in [
         registry(vec![team_account(), plus_account(), colleague], TEAM),
         registry(vec![other_owner, plus_account()], TEAM),
     ] {
-        let mut file = file;
         let before = snapshot(&file);
         assert!(ActiveAuthRegistrySyncService::reconcile(&mut file, &live).is_err());
         assert_eq!(snapshot(&file), before);

@@ -85,10 +85,9 @@ impl<'a> SharedSignIn<'a> {
             let shares_access = !self.live.access_token.trim().is_empty()
                 && account.tokens.access_token == self.live.access_token;
             let shares_sign_in = self.shares_sign_in_token(&account.tokens);
-            let is_selected = same_email
-                && SavedIdentity::account_workspace(account) == Some(self.workspace)
-                && binding.selected.is_none();
-            if is_selected {
+            let same_workspace =
+                same_email && SavedIdentity::account_workspace(account) == Some(self.workspace);
+            if same_workspace && binding.selected.is_none() {
                 if self.user_differs(account) {
                     return Err(DesktopBindingRefusal::SavedIdentityDiffers);
                 }
@@ -101,6 +100,14 @@ impl<'a> SharedSignIn<'a> {
             if shares_access {
                 // An access token belongs to exactly one workspace.
                 return Err(DesktopBindingRefusal::TokenSavedUnderOtherAccount);
+            }
+            if same_workspace {
+                // A second saved account of the selected workspace is a
+                // duplicate, never another workspace of this sign-in.
+                if shares_sign_in {
+                    return Err(DesktopBindingRefusal::TokenSavedUnderSeveralAccounts);
+                }
+                continue;
             }
             let same_sign_in =
                 owner == Some(self.login_owner) || (owner.is_none() && shares_sign_in);
@@ -118,23 +125,29 @@ impl<'a> SharedSignIn<'a> {
     }
 
     /// Saves the live refresh token for every other workspace of this
-    /// sign-in. A refresh token is single-use: a stale copy written back into
-    /// `auth.json` later would be revoked. Each keeps its own access token,
-    /// ID token, and workspace.
-    pub fn share_refresh_token(&self, accounts: &mut [AccountConfig], siblings: &[usize]) -> bool {
-        let Some(refresh) = self
+    /// sign-in, and its `login_owner_id` where one is missing so the link
+    /// survives the next rotation. A refresh token is single-use: a stale copy
+    /// written back into `auth.json` later would be revoked. Each keeps its own
+    /// access token, ID token, and workspace.
+    pub fn share_sign_in(&self, accounts: &mut [AccountConfig], siblings: &[usize]) -> bool {
+        let refresh = self
             .live
             .refresh_token
             .as_deref()
-            .filter(|token| !token.trim().is_empty())
-        else {
-            return false;
-        };
+            .filter(|token| !token.trim().is_empty());
         let mut changed = false;
         for &index in siblings {
             let tokens = &mut accounts[index].tokens;
-            if tokens.refresh_token.as_deref() != Some(refresh) {
+            if let Some(refresh) =
+                refresh.filter(|refresh| tokens.refresh_token.as_deref() != Some(refresh))
+            {
                 tokens.refresh_token = Some(refresh.to_string());
+                changed = true;
+            }
+            if SavedIdentity::login_owner(tokens).is_none() {
+                tokens
+                    .extra
+                    .insert("login_owner_id".into(), self.login_owner.into());
                 changed = true;
             }
         }
@@ -158,3 +171,7 @@ impl<'a> SharedSignIn<'a> {
             .is_some_and(|(saved, live)| saved != live)
     }
 }
+
+#[cfg(test)]
+#[path = "shared_sign_in.test.rs"]
+mod tests;

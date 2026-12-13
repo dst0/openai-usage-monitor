@@ -197,21 +197,27 @@ Acceptance criteria:
    same sign-in group. Anywhere else it still refuses: another email
    (`token_saved_under_other_account`), another `login_owner_id`
    (`login_owner_differs`), a selected workspace that the access token
-   contradicts (`workspace_claims_conflict`), the live access token saved under
-   another workspace, and live tokens without `login_owner_id` keep the earlier
+   contradicts (`workspace_claims_conflict`, for every live token, with or
+   without `login_owner_id`), the live access token saved under another
+   workspace, a second saved account of the selected workspace sharing the
+   sign-in's token, and live tokens without `login_owner_id` keep the earlier
    strict rule.
 3. Whenever the live tokens are saved (daemon tick, switch and distribution
    handoffs), every other account of the sign-in group receives the live
    refresh token, so no stale copy of a single-use refresh token remains to be
-   written back into `auth.json` later. Each keeps its own access token, ID
-   token, and workspace.
+   written back into `auth.json` later, and the sign-in's `login_owner_id`
+   where it had none, so the link survives the next rotation. Each keeps its
+   own access token, ID token, and workspace.
 4. The registry's duplicate auto-heal never merges two accounts whose real
-   workspaces differ, even when they share a refresh token.
+   workspaces differ, even when they share a refresh token, nor an entry
+   without a workspace into one of several workspaces holding its token.
 5. `cxi switch` and distribution refuse, before any change, to move between two
    workspaces of one sign-in group, naming the fix: switch the workspace in
    ChatGPT; the Monitor follows the selected workspace. Automatic distribution
    records it as the pre-signal phase `same_sign_in_workspace`, so its backoff
-   applies. Switching from or to another sign-in is unchanged.
+   applies, and its candidates skip other workspaces of the Desktop's and the
+   CLI's sign-in. The refusal names no account. Switching from or to another
+   sign-in is unchanged.
 6. Tests cover the live shape (bind, plan, rotation to every group member,
    switch back, new workspace, auto-heal) and each refusal above; the AGENTS.md
    invariant on accounts sharing an email states this exception.

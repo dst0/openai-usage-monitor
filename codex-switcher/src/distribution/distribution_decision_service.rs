@@ -31,15 +31,20 @@ impl DistributionDecisionService {
 
         // The Monitor cannot move auth.json between workspaces of one sign-in
         // (SameSignInSwitchGuard); ChatGPT itself switches those.
-        let current_cli = current_cli_id.and_then(|id| {
-            crate::switcher::resolve_target_account_idx(&accounts_file.accounts, id)
-                .ok()
-                .map(|index| &accounts_file.accounts[index])
-        });
+        let current_accounts: Vec<&AccountConfig> = [current_cli_id, current_app_id]
+            .into_iter()
+            .flatten()
+            .filter_map(|id| {
+                crate::switcher::resolve_target_account_idx(&accounts_file.accounts, id).ok()
+            })
+            .map(|index| &accounts_file.accounts[index])
+            .collect();
         for acc in &accounts_file.accounts {
             let label = LogRedactionService::sanitize_field("account_id", &acc.id);
 
-            if current_cli.is_some_and(|current| SameSignInSwitchGuard::same_sign_in(current, acc))
+            if current_accounts
+                .iter()
+                .any(|current| SameSignInSwitchGuard::same_sign_in(current, acc))
             {
                 evaluated_candidates.push(ineligible(acc, label, SameSignInSwitchGuard::PHASE));
                 continue;
