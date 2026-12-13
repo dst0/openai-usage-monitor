@@ -10,6 +10,8 @@ mod account_registration;
 mod account_reset_service;
 #[path = "setup/interactive_setup.rs"]
 mod interactive_setup;
+#[path = "setup/new_account.rs"]
+mod new_account;
 #[path = "setup/relogin_commit_service.rs"]
 mod relogin_commit_service;
 #[path = "setup/relogin_registry_commit_service.rs"]
@@ -30,6 +32,7 @@ pub use account_registration::{
 pub use account_reset_service::reset_account;
 pub(crate) use account_reset_service::unresolved_manual_reset;
 pub use interactive_setup::{login_and_add_account, resolve_codex_bin, run_interactive_setup};
+pub(crate) use new_account::new_account;
 pub use relogin_service::relogin_account;
 
 #[cfg(test)]

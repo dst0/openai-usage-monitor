@@ -2,6 +2,7 @@ use super::distribution_candidate::DistributionCandidate;
 use super::distribution_plan::DistributionPlan;
 use super::distribution_request::DistributionRequest;
 use super::log_redaction_service::LogRedactionService;
+use super::same_sign_in_switch_guard::SameSignInSwitchGuard;
 use crate::models::{AccountConfig, AccountsFile};
 use crate::strategy::is_account_depleted;
 
@@ -28,38 +29,29 @@ impl DistributionDecisionService {
         let mut evaluated_candidates: Vec<DistributionCandidate> = Vec::new();
         let mut eligible_accounts: Vec<&AccountConfig> = Vec::new();
 
+        // The Monitor cannot move auth.json between workspaces of one sign-in
+        // (SameSignInSwitchGuard); ChatGPT itself switches those.
+        let current_cli = current_cli_id.and_then(|id| {
+            crate::switcher::resolve_target_account_idx(&accounts_file.accounts, id)
+                .ok()
+                .map(|index| &accounts_file.accounts[index])
+        });
         for acc in &accounts_file.accounts {
             let label = LogRedactionService::sanitize_field("account_id", &acc.id);
 
+            if current_cli.is_some_and(|current| SameSignInSwitchGuard::same_sign_in(current, acc))
+            {
+                evaluated_candidates.push(ineligible(acc, label, SameSignInSwitchGuard::PHASE));
+                continue;
+            }
+
             if !acc.enabled {
-                evaluated_candidates.push(DistributionCandidate::ineligible(
-                    acc.id.clone(),
-                    label,
-                    acc.plan_type.clone(),
-                    acc.is_business(),
-                    acc.last_primary_percentage,
-                    acc.last_weekly_percentage,
-                    acc.last_credits.unwrap_or(0),
-                    acc.last_reset_after_seconds,
-                    acc.priority,
-                    "account_disabled",
-                ));
+                evaluated_candidates.push(ineligible(acc, label, "account_disabled"));
                 continue;
             }
 
             if acc.needs_relogin() {
-                evaluated_candidates.push(DistributionCandidate::ineligible(
-                    acc.id.clone(),
-                    label,
-                    acc.plan_type.clone(),
-                    acc.is_business(),
-                    acc.last_primary_percentage,
-                    acc.last_weekly_percentage,
-                    acc.last_credits.unwrap_or(0),
-                    acc.last_reset_after_seconds,
-                    acc.priority,
-                    "needs_relogin",
-                ));
+                evaluated_candidates.push(ineligible(acc, label, "needs_relogin"));
                 continue;
             }
 
@@ -68,49 +60,20 @@ impl DistributionDecisionService {
                 .as_deref()
                 .is_some_and(|error| !error.trim().is_empty())
             {
-                evaluated_candidates.push(DistributionCandidate::ineligible(
-                    acc.id.clone(),
-                    label,
-                    acc.plan_type.clone(),
-                    acc.is_business(),
-                    acc.last_primary_percentage,
-                    acc.last_weekly_percentage,
-                    acc.last_credits.unwrap_or(0),
-                    acc.last_reset_after_seconds,
-                    acc.priority,
-                    "active_error",
-                ));
+                evaluated_candidates.push(ineligible(acc, label, "active_error"));
                 continue;
             }
 
             if acc.last_primary_percentage <= threshold {
-                evaluated_candidates.push(DistributionCandidate::ineligible(
-                    acc.id.clone(),
-                    label,
-                    acc.plan_type.clone(),
-                    acc.is_business(),
-                    acc.last_primary_percentage,
-                    acc.last_weekly_percentage,
-                    acc.last_credits.unwrap_or(0),
-                    acc.last_reset_after_seconds,
-                    acc.priority,
-                    "depleted_5h",
-                ));
+                evaluated_candidates.push(ineligible(acc, label, "depleted_5h"));
                 continue;
             }
 
             if let Some(weekly) = acc.last_weekly_percentage {
                 if weekly <= threshold && acc.last_credits.unwrap_or(0) == 0 {
-                    evaluated_candidates.push(DistributionCandidate::ineligible(
-                        acc.id.clone(),
+                    evaluated_candidates.push(ineligible(
+                        acc,
                         label,
-                        acc.plan_type.clone(),
-                        acc.is_business(),
-                        acc.last_primary_percentage,
-                        acc.last_weekly_percentage,
-                        acc.last_credits.unwrap_or(0),
-                        acc.last_reset_after_seconds,
-                        acc.priority,
                         "weekly_exhausted_no_credits",
                     ));
                     continue;
@@ -118,18 +81,7 @@ impl DistributionDecisionService {
             }
 
             if business_only && !acc.is_business() {
-                evaluated_candidates.push(DistributionCandidate::ineligible(
-                    acc.id.clone(),
-                    label,
-                    acc.plan_type.clone(),
-                    acc.is_business(),
-                    acc.last_primary_percentage,
-                    acc.last_weekly_percentage,
-                    acc.last_credits.unwrap_or(0),
-                    acc.last_reset_after_seconds,
-                    acc.priority,
-                    "business_only_filter",
-                ));
+                evaluated_candidates.push(ineligible(acc, label, "business_only_filter"));
                 continue;
             }
 
@@ -283,4 +235,19 @@ impl DistributionDecisionService {
             evaluated_candidates,
         }
     }
+}
+
+fn ineligible(acc: &AccountConfig, label: String, reason: &str) -> DistributionCandidate {
+    DistributionCandidate::ineligible(
+        acc.id.clone(),
+        label,
+        acc.plan_type.clone(),
+        acc.is_business(),
+        acc.last_primary_percentage,
+        acc.last_weekly_percentage,
+        acc.last_credits.unwrap_or(0),
+        acc.last_reset_after_seconds,
+        acc.priority,
+        reason,
+    )
 }

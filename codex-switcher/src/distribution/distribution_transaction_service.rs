@@ -8,10 +8,12 @@ use super::distribution_journal::DistributionJournal;
 use super::distribution_offline_commit_service::DistributionOfflineCommitService;
 use super::distribution_outcome::{DistributionOutcome, DistributionStatus};
 use super::distribution_plan::DistributionPlan;
+use super::distribution_pre_signal_failure::DistributionPreSignalFailure;
 use super::distribution_request::DistributionRequest;
 use super::distribution_shared_auth_guard::DistributionSharedAuthGuard;
 use super::distribution_state_preflight_service::DistributionStatePreflightService;
 use super::distribution_transaction_error::DistributionTransactionError;
+use super::same_sign_in_switch_guard::SameSignInSwitchGuard;
 use super::system_app_lifecycle::SystemAppLifecycle;
 use crate::models::AccountsFile;
 use crate::recovery;
@@ -79,6 +81,24 @@ impl DistributionTransactionService {
             plan.target_app_id.as_deref(),
             plan.target_cli_id.as_deref(),
         )?;
+        for (current, target) in [
+            (
+                plan.current_cli_id.as_deref(),
+                plan.target_cli_id.as_deref(),
+            ),
+            (
+                plan.current_app_id.as_deref(),
+                plan.target_app_id.as_deref(),
+            ),
+        ] {
+            if let Some(message) = SameSignInSwitchGuard::refusal(&accounts_file, current, target) {
+                return Err(DistributionPreSignalFailure {
+                    phase: SameSignInSwitchGuard::PHASE,
+                    message,
+                }
+                .into());
+            }
+        }
         DistributionSharedAuthGuard::before_journal(self.lifecycle.as_ref(), plan)?;
         if plan.restart_required {
             DistributionDesktopAuthHandoffService::verify_before_stop(

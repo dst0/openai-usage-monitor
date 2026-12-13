@@ -21,7 +21,10 @@ fn reconcile_binds_the_selected_workspace_of_a_shared_sign_in() {
     );
 
     assert_eq!(file.active_account_id, Some(id_of(EMAIL, PLUS)));
-    assert_eq!(find(&file, EMAIL, PLUS).tokens, live.tokens.clone().unwrap());
+    assert_eq!(
+        find(&file, EMAIL, PLUS).tokens,
+        live.tokens.clone().unwrap()
+    );
     assert_eq!(find(&file, EMAIL, TEAM).tokens, team_account().tokens);
 }
 

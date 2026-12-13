@@ -35,7 +35,9 @@ fn a_duplicate_of_one_workspace_still_merges_past_a_sibling_workspace() {
     let merged = deduplicate_accounts(&mut accounts);
 
     assert_eq!(accounts.len(), 2);
-    assert!(merged.values().any(|survivor| *survivor == id_of(EMAIL, PLUS)));
+    assert!(merged
+        .values()
+        .any(|survivor| *survivor == id_of(EMAIL, PLUS)));
     assert_eq!(accounts[0].tokens, team_account().tokens);
     assert_eq!(accounts[1].id, id_of(EMAIL, PLUS));
     assert_eq!(accounts[1].tokens, plus.tokens);

@@ -1,5 +1,8 @@
 use super::desktop_binding_refusal::DesktopBindingRefusal;
 use super::log_redaction_service::LogRedactionService;
+use super::saved_identity::SavedIdentity;
+use super::shared_sign_in::SharedSignIn;
+use super::shared_sign_in_sync_service::SharedSignInSyncService;
 use crate::models::{AccountConfig, AccountsFile, AuthJson, AuthTokens};
 use crate::storage::{read_active_auth_json, update_accounts_atomically};
 
@@ -20,6 +23,13 @@ impl DaemonAccountSyncService {
             Ok(usable) => usable,
             Err(refusal) => return Some(refusal),
         };
+        match SharedSignIn::of(auth_tokens, auth_email.as_deref()) {
+            Err(refusal) => return Some(refusal),
+            Ok(Some(sign_in)) => {
+                return SharedSignInSyncService::binding_refusal(accounts_file, &sign_in)
+            }
+            Ok(None) => {}
+        }
         let token_matches = accounts_file
             .accounts
             .iter()
@@ -76,6 +86,9 @@ impl DaemonAccountSyncService {
         active_auth: &AuthJson,
     ) -> Result<bool, DesktopBindingRefusal> {
         let (auth_tokens, auth_email) = usable_chatgpt_tokens(active_auth)?;
+        if let Some(sign_in) = SharedSignIn::of(auth_tokens, auth_email.as_deref())? {
+            return SharedSignInSyncService::sync(accounts_file, &sign_in);
+        }
         let (_, auth_plan) = crate::oauth::extract_jwt_metadata_from_tokens(auth_tokens);
         let auth_account_id = auth_tokens.account_id.as_deref();
         let matched_idx = crate::setup::find_existing_account_idx(
@@ -103,10 +116,12 @@ impl DaemonAccountSyncService {
 
         if let Some(idx) = matched_idx {
             let candidate = &accounts_file.accounts[idx];
-            let strong_identity_pair = auth_email.as_deref().is_some_and(real_email)
+            let strong_identity_pair = auth_email.as_deref().is_some_and(SavedIdentity::real_email)
                 && auth_account_id
-                    .and_then(real_workspace)
-                    .is_some_and(|workspace| account_workspace(candidate) == Some(workspace));
+                    .and_then(SavedIdentity::real_workspace)
+                    .is_some_and(|workspace| {
+                        SavedIdentity::account_workspace(candidate) == Some(workspace)
+                    });
             if token_matches.is_empty() && !strong_identity_pair {
                 return Err(DesktopBindingRefusal::RotatedTokenWithoutIdentityProof);
             }
@@ -148,7 +163,10 @@ impl DaemonAccountSyncService {
             return Ok(changed);
         }
 
-        if auth_email.as_deref().is_none_or(|email| !real_email(email)) {
+        if auth_email
+            .as_deref()
+            .is_none_or(|email| !SavedIdentity::real_email(email))
+        {
             return Err(DesktopBindingRefusal::UnknownAccountWithoutEmail);
         }
         if !token_matches.is_empty() {
@@ -249,37 +267,15 @@ fn usable_chatgpt_tokens(
     Ok((tokens, email))
 }
 
-fn real_email(email: &str) -> bool {
-    let email = email.trim();
-    !email.is_empty()
-        && email.contains('@')
-        && !email.eq_ignore_ascii_case("user@openai.com")
-        && !email.eq_ignore_ascii_case("current-user")
-}
-
-fn real_workspace(workspace: &str) -> Option<&str> {
-    let workspace = workspace.trim();
-    (!workspace.is_empty() && workspace != "default").then_some(workspace)
-}
-
-fn account_workspace(account: &AccountConfig) -> Option<&str> {
-    account
-        .tokens
-        .account_id
-        .as_deref()
-        .and_then(real_workspace)
-        .or_else(|| real_workspace(&account.account_id))
-}
-
 fn identity_matches(account: &AccountConfig, email: Option<&str>, workspace: Option<&str>) -> bool {
     let email_matches = email.is_none_or(|email| {
-        !real_email(email)
-            || !real_email(&account.email)
+        !SavedIdentity::real_email(email)
+            || !SavedIdentity::real_email(&account.email)
             || account.email.eq_ignore_ascii_case(email)
     });
     let workspace_matches = workspace.is_none_or(|workspace| {
-        real_workspace(workspace).is_none_or(|workspace| {
-            account_workspace(account).is_none_or(|stored| stored == workspace)
+        SavedIdentity::real_workspace(workspace).is_none_or(|workspace| {
+            SavedIdentity::account_workspace(account).is_none_or(|stored| stored == workspace)
         })
     });
     email_matches && workspace_matches

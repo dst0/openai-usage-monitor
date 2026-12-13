@@ -1,3 +1,4 @@
+pub mod access_token_claims;
 pub mod app_lifecycle;
 pub mod app_stop_error;
 pub mod automatic_distribution_backoff;
@@ -68,6 +69,11 @@ pub(crate) mod monitor_log_lifecycle_lock;
 mod monitor_log_name_policy;
 mod quota_refresh_throttle;
 mod recovery_audit_context;
+pub mod same_sign_in_switch_guard;
+pub mod saved_identity;
+pub mod shared_sign_in;
+pub mod shared_sign_in_sync_service;
+pub mod sign_in_binding;
 pub mod system_app_lifecycle;
 pub mod system_window_restore_backend;
 mod temporary_log_rewrite;

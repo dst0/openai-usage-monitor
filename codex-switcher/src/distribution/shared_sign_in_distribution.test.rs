@@ -19,8 +19,9 @@ fn seed(env: &TestEnv) {
     assert!(!env.home().join("distribution-journal.json").exists());
 }
 
-fn request_cli(target: String) -> DistributionRequest {
-    DistributionRequest::user("switch cli")
+fn request(target: String) -> DistributionRequest {
+    DistributionRequest::user("switch account")
+        .with_preferred_app(Some(target.clone()))
         .with_preferred_cli(Some(target))
         .with_allow_restart(false)
 }
@@ -34,7 +35,7 @@ fn distribution_between_workspaces_of_one_sign_in_is_refused_before_any_change()
     let mock = Arc::new(MockAppLifecycle::new(false));
 
     let error = DistributionCoordinator::with_lifecycle(mock.clone())
-        .execute(request_cli(id_of(EMAIL, TEAM)))
+        .execute(request(id_of(EMAIL, TEAM)))
         .unwrap_err();
 
     assert!(
@@ -55,12 +56,15 @@ fn distribution_from_a_shared_sign_in_to_another_account_still_works() {
     let mock = Arc::new(MockAppLifecycle::new(false));
 
     let outcome = DistributionCoordinator::with_lifecycle(mock.clone())
-        .execute(request_cli(colleague.id.clone()))
+        .execute(request(colleague.id.clone()))
         .unwrap();
 
     assert_eq!(outcome.status, DistributionStatus::Success);
     assert_eq!(mock.stop_calls.load(Ordering::SeqCst), 0);
-    assert_eq!(read_active_auth_json().unwrap().tokens, Some(colleague.tokens));
+    assert_eq!(
+        read_active_auth_json().unwrap().tokens,
+        Some(colleague.tokens)
+    );
     let saved = load_accounts().unwrap();
     assert_eq!(saved.active_account_id, Some(colleague.id));
     assert_eq!(saved.accounts.len(), 3);
@@ -71,4 +75,38 @@ fn distribution_from_a_shared_sign_in_to_another_account_still_works() {
         find(&saved, EMAIL, TEAM).tokens.refresh_token,
         live_tokens.refresh_token
     );
+}
+
+#[test]
+fn automatic_candidates_skip_other_workspaces_of_the_active_sign_in() {
+    let mut file = bound_registry();
+    let plus_id = id_of(EMAIL, PLUS);
+    for account in &mut file.accounts {
+        if account.id == plus_id {
+            account.last_primary_percentage = 0.0;
+        }
+    }
+
+    let plan = super::distribution_decision_service::DistributionDecisionService::new().evaluate(
+        &file,
+        None,
+        Some(&plus_id),
+        false,
+        &DistributionRequest::auto("sprint exhausted"),
+    );
+
+    let reason_of = |id: &str| {
+        plan.evaluated_candidates
+            .iter()
+            .find(|candidate| candidate.account_id == id)
+            .and_then(|candidate| candidate.skip_reason.clone())
+    };
+    assert_eq!(
+        reason_of(&id_of(EMAIL, TEAM)).as_deref(),
+        Some("same_sign_in_workspace")
+    );
+    assert_eq!(reason_of(&plus_id).as_deref(), Some("depleted_5h"));
+    let colleague = colleague_account().id;
+    assert_eq!(reason_of(&colleague), None);
+    assert_eq!(plan.target_cli_id, Some(colleague));
 }

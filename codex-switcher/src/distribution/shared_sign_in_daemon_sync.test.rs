@@ -10,7 +10,8 @@ use crate::models::{AccountsFile, AuthJson};
 use crate::storage::{load_accounts, save_accounts, write_active_auth_json};
 
 fn sync(file: &mut AccountsFile, live: &AuthJson) -> Result<bool, &'static str> {
-    DaemonAccountSyncService::try_sync_active_tokens(file, live).map_err(DesktopBindingRefusal::code)
+    DaemonAccountSyncService::try_sync_active_tokens(file, live)
+        .map_err(DesktopBindingRefusal::code)
 }
 
 fn refusal(file: &AccountsFile, live: &AuthJson) -> Option<&'static str> {
@@ -70,7 +71,10 @@ fn a_rotated_refresh_token_reaches_every_workspace_of_the_sign_in() {
 
     assert_eq!(sync(&mut file, &rotated), Ok(true));
 
-    assert_eq!(find(&file, EMAIL, PLUS).tokens, rotated.tokens.clone().unwrap());
+    assert_eq!(
+        find(&file, EMAIL, PLUS).tokens,
+        rotated.tokens.clone().unwrap()
+    );
     let team = find(&file, EMAIL, TEAM);
     assert_eq!(team.tokens.refresh_token.as_deref(), Some("rt-login-a-2"));
     // Only the single-use refresh token moves; Team keeps its own workspace.
@@ -93,7 +97,10 @@ fn selecting_the_first_workspace_again_binds_it_back() {
     assert_eq!(sync(&mut file, &back), Ok(true));
 
     assert_eq!(file.active_account_id, Some(id_of(EMAIL, TEAM)));
-    assert_eq!(find(&file, EMAIL, TEAM).tokens, back.tokens.clone().unwrap());
+    assert_eq!(
+        find(&file, EMAIL, TEAM).tokens,
+        back.tokens.clone().unwrap()
+    );
     assert_eq!(
         find(&file, EMAIL, PLUS).tokens,
         live_after_switch().tokens.unwrap()
@@ -129,14 +136,20 @@ fn the_daemon_saves_the_binding_and_the_registry_keeps_both_workspaces() {
     write_active_auth_json(&live).unwrap();
     let mut file = load_accounts().unwrap();
 
-    assert_eq!(DaemonAccountSyncService::sync_active_tokens(&mut file), Ok(true));
+    assert_eq!(
+        DaemonAccountSyncService::sync_active_tokens(&mut file),
+        Ok(true)
+    );
 
     // Loading runs the duplicate auto-heal, which must not merge workspaces
     // that now share one refresh token.
     let saved = load_accounts().unwrap();
     assert_eq!(saved.accounts.len(), 3);
     assert_eq!(saved.active_account_id, Some(id_of(EMAIL, PLUS)));
-    assert_eq!(find(&saved, EMAIL, PLUS).tokens, live.tokens.clone().unwrap());
+    assert_eq!(
+        find(&saved, EMAIL, PLUS).tokens,
+        live.tokens.clone().unwrap()
+    );
     assert_eq!(find(&saved, EMAIL, TEAM).tokens, team_account().tokens);
     assert_eq!(
         DaemonAccountSyncService::verify_live_active_binding(&saved),
@@ -220,10 +233,7 @@ fn a_selected_account_of_another_user_is_refused() {
 
 #[test]
 fn live_tokens_without_a_login_owner_keep_the_strict_rule() {
-    let live = auth(with_login_owner(
-        live_after_switch().tokens.unwrap(),
-        None,
-    ));
+    let live = auth(with_login_owner(live_after_switch().tokens.unwrap(), None));
     assert_refused(
         registry(vec![team_account(), plus_account()], TEAM),
         &live,

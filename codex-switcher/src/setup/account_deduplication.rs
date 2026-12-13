@@ -37,15 +37,27 @@ pub fn deduplicate_accounts(accounts: &mut Vec<AccountConfig>) -> HashMap<String
             }
         }
 
-        // Check if an existing account matches by tokens, canonical ID, or workspace
+        // Check if an existing account matches by tokens, canonical ID, or
+        // workspace. Two real workspaces stay two accounts even when they hold
+        // one sign-in's refresh token: ChatGPT Desktop moves one sign-in
+        // between the workspaces of an email.
+        let compatible: Vec<usize> = (0..deduped.len())
+            .filter(|&index| !workspaces_differ(&deduped[index], &acc))
+            .collect();
+        let candidates: Vec<AccountConfig> = compatible
+            .iter()
+            .map(|&index| deduped[index].clone())
+            .collect();
         if let Some(pos) = find_existing_account_idx(
-            &deduped,
+            &candidates,
             "",
             &acc.email,
             &acc.account_id,
             Some(&acc.plan_type),
             Some(&acc.tokens),
-        ) {
+        )
+        .map(|found| compatible[found])
+        {
             let existing = &mut deduped[pos];
             if acc.id != existing.id {
                 merged_ids.insert(acc.id.clone(), existing.id.clone());
@@ -141,6 +153,22 @@ pub fn deduplicate_accounts(accounts: &mut Vec<AccountConfig>) -> HashMap<String
 
     *accounts = deduped;
     merged_ids
+}
+
+fn workspaces_differ(left: &AccountConfig, right: &AccountConfig) -> bool {
+    fn workspace(account: &AccountConfig) -> Option<&str> {
+        [
+            account.tokens.account_id.as_deref(),
+            Some(account.account_id.as_str()),
+        ]
+        .into_iter()
+        .flatten()
+        .map(str::trim)
+        .find(|workspace| !workspace.is_empty() && *workspace != "default")
+    }
+    workspace(left)
+        .zip(workspace(right))
+        .is_some_and(|(left, right)| left != right)
 }
 
 /// Deduplicates all accounts in AccountsFile, preserving and remapping active_account_id.

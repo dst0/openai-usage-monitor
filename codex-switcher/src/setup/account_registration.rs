@@ -5,6 +5,7 @@ use crate::storage::{
     initialize_accounts_if_absent, load_accounts, read_active_auth_json, update_accounts_atomically,
 };
 
+use super::new_account::new_account;
 use super::{build_predictable_account_id, deduplicate_accounts_file, find_existing_account_idx};
 
 /// Adds or updates an account in AccountsFile in memory from tokens and metadata.
@@ -75,30 +76,14 @@ pub fn add_account_to_accounts_file(
             Some(prefix)
         };
 
-        let acc = AccountConfig {
-            id: canonical_id.clone(),
-            name: resolved_name,
-            email: email_val,
-            plan_type: plan_val,
-            account_id: acc_id_val,
+        let priority = (accounts_file.accounts.len() + 1) as i32;
+        accounts_file.accounts.push(new_account(
+            canonical_id.clone(),
+            resolved_name,
+            (email_val, plan_val, acc_id_val),
             tokens,
-            enabled: true,
-            priority: (accounts_file.accounts.len() + 1) as i32,
-            last_primary_percentage: 100.0,
-            last_reset_time: None,
-            last_reset_after_seconds: None,
-            last_weekly_percentage: None,
-            last_weekly_reset_time: None,
-            last_weekly_reset_after_seconds: None,
-            last_credits: None,
-            last_error: None,
-            last_checked: None,
-            plan_multiplier: None,
-            multiplier_is_manual: None,
-            last_multiplier_checked: None,
-            organization_name: None,
-        };
-        accounts_file.accounts.push(acc);
+            priority,
+        ));
         canonical_id
     };
 

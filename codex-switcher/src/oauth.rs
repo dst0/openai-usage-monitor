@@ -6,30 +6,24 @@ use serde_json::Value;
 pub const OAUTH_CLIENT_ID: &str = "app_EMoamEEZ73f0CkXaXp7hrann";
 pub const OAUTH_TOKEN_URL: &str = "https://auth.openai.com/oauth/token";
 
-pub fn extract_jwt_metadata(token: Option<&str>) -> (Option<String>, Option<String>) {
-    let Some(t) = token else {
-        return (None, None);
-    };
-    let parts: Vec<&str> = t.split('.').collect();
-    if parts.len() < 2 {
-        return (None, None);
-    }
-
-    let payload_b64 = parts[1];
+/// The decoded payload of a JWT. Signatures are not verified: these claims
+/// only cross-check identities that the Monitor already holds.
+pub fn jwt_claims(token: &str) -> Option<Value> {
+    let payload_b64 = token.split('.').nth(1)?;
     // Add padding if needed
     let mut padded = payload_b64.to_string();
     while !padded.len().is_multiple_of(4) {
         padded.push('=');
     }
-
-    let Ok(decoded_bytes) = URL_SAFE_NO_PAD
+    let decoded_bytes = URL_SAFE_NO_PAD
         .decode(payload_b64)
         .or_else(|_| base64::engine::general_purpose::STANDARD.decode(&padded))
-    else {
-        return (None, None);
-    };
+        .ok()?;
+    serde_json::from_slice(&decoded_bytes).ok()
+}
 
-    let Ok(json_val): Result<Value, _> = serde_json::from_slice(&decoded_bytes) else {
+pub fn extract_jwt_metadata(token: Option<&str>) -> (Option<String>, Option<String>) {
+    let Some(json_val) = token.and_then(jwt_claims) else {
         return (None, None);
     };
 

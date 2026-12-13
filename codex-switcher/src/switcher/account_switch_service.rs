@@ -11,6 +11,7 @@ use super::managed_app_server_daemon_notice::ManagedAppServerDaemonNotice;
 use super::restart_window_task_service::RestartWindowTaskService;
 use super::switch_restart_target_service::SwitchRestartTargetService;
 use super::*;
+use crate::distribution::same_sign_in_switch_guard::SameSignInSwitchGuard;
 use crate::storage::load_accounts;
 
 /// `restore_window_tasks` is the user's explicit request to capture each
@@ -53,6 +54,13 @@ pub(super) fn switch_to_account_with(
         account_id,
         ActiveAuthRegistrySyncService::sync_from_disk,
     )?;
+    if let Some(refusal) = SameSignInSwitchGuard::refusal(
+        &accounts_file,
+        accounts_file.active_account_id.as_deref(),
+        Some(&target_account.id),
+    ) {
+        return Err(refusal);
+    }
     let desktop_running = AccountSwitchPreflightService::check(
         &target_account,
         auth_before_stop.as_ref(),
