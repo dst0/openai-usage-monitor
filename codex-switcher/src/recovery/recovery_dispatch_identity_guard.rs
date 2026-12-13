@@ -87,18 +87,18 @@ impl RecoveryDispatchIdentityGuard {
         mut process: impl FnMut() -> Result<WindowProcessIdentity, String>,
     ) -> Result<(), super::dispatch_mark_error::DispatchMarkError> {
         use super::{binding_mismatch::BindingMismatch, dispatch_mark_error::DispatchMarkError};
-        let account_changed =
+        let auth_changed =
             DispatchMarkError::BindingRefused(BindingMismatch::StartAccountChanged);
         let process_changed =
             DispatchMarkError::BindingRefused(BindingMismatch::StartProcessChanged);
         if account().as_deref() != Some(self.account_id.as_str()) {
-            return Err(account_changed);
+            return Err(auth_changed);
         }
         if process().ok().as_ref() != Some(&self.process) {
             return Err(process_changed);
         }
         if account().as_deref() != Some(self.account_id.as_str()) {
-            return Err(account_changed);
+            return Err(auth_changed);
         }
         if process().ok().as_ref() != Some(&self.process) {
             return Err(process_changed);
