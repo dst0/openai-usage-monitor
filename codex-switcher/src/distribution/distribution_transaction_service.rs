@@ -123,6 +123,9 @@ impl DistributionTransactionService {
         }
 
         let _ = recovery::arm_automation_cooldown();
+        if commit_verified && plan.target_cli_id != plan.current_cli_id {
+            self.lifecycle.report_app_server_daemon_after_switch();
+        }
         if commit_verified {
             if let Err(error) = DistributionJournal::clear(&home) {
                 recovery_error

@@ -284,6 +284,12 @@ impl AppLifecycle for SystemAppLifecycle {
             "Automatic account distribution completed",
         );
     }
+
+    fn report_app_server_daemon_after_switch(&self) {
+        switcher::managed_app_server_daemon_notice::ManagedAppServerDaemonNotice::report_after_switch(
+            "DISTRIBUTION",
+        );
+    }
 }
 
 #[cfg(test)]

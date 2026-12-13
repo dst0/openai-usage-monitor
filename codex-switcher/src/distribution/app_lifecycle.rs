@@ -34,4 +34,7 @@ pub trait AppLifecycle: Send + Sync {
     fn recover_threads(&self, targets: &[String]) -> Result<(), String>;
     fn verify_desktop_stable(&self, pids: &[u32], require_window: bool) -> Result<(), String>;
     fn notify_distribution_complete(&self);
+    /// Names the Codex CLI's managed app-server daemon when it may still
+    /// serve the account the distribution replaced.
+    fn report_app_server_daemon_after_switch(&self);
 }

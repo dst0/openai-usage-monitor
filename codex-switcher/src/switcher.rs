@@ -28,6 +28,12 @@ mod desktop_shutdown_window_guard;
 mod desktop_writer_exit_gate;
 #[path = "switcher/direct_switch_journal.rs"]
 mod direct_switch_journal;
+#[path = "switcher/managed_app_server_daemon_notice.rs"]
+pub(crate) mod managed_app_server_daemon_notice;
+#[path = "switcher/managed_app_server_daemon_probe.rs"]
+mod managed_app_server_daemon_probe;
+#[path = "switcher/managed_app_server_daemon_state.rs"]
+mod managed_app_server_daemon_state;
 #[cfg(target_os = "macos")]
 #[path = "switcher/pinned_thread_link_launch_spec.rs"]
 mod pinned_thread_link_launch_spec;

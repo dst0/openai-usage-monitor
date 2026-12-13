@@ -55,6 +55,7 @@ pub struct MockAppLifecycle {
     pub restore_error: Mutex<Option<String>>,
     pub rebind_error: Mutex<Option<String>>,
     pub stability_error: Mutex<Option<String>>,
+    pub app_server_daemon_reports: AtomicUsize,
 }
 
 impl Default for MockAppLifecycle {
@@ -111,6 +112,7 @@ impl MockAppLifecycle {
             restore_error: Mutex::new(None),
             rebind_error: Mutex::new(None),
             stability_error: Mutex::new(None),
+            app_server_daemon_reports: AtomicUsize::new(0),
         }
     }
 
@@ -432,4 +434,9 @@ impl AppLifecycle for MockAppLifecycle {
     }
 
     fn notify_distribution_complete(&self) {}
+
+    fn report_app_server_daemon_after_switch(&self) {
+        self.app_server_daemon_reports
+            .fetch_add(1, Ordering::SeqCst);
+    }
 }
