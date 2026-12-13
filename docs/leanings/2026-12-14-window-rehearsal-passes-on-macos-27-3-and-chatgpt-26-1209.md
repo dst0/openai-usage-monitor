@@ -1,0 +1,71 @@
+# 2026-12-14 — The window-task rehearsal passes on macOS 27.3 and ChatGPT 26.1209 after three helper fixes
+
+- **Status:** Resolved
+- **Task/context:** Follow-up to `2026-12-13-window-rehearsal-blocked-on-macos-27-3-focus-query.md` (Open). The goal was to make `cxi window rehearse-task-restore --allow-focus-and-clipboard` pass on this Mac (macOS 27.3, 26C60), then extend the window helper's `inspectedDesktopBuilds`. The owner gave a screen window with one ChatGPT window showing a chat and no task running. The computer-controller lease was held for the live runs. Every run used a scratch helper selected with `CODEX_WINDOW_RESTORE_HELPER`; nothing was installed.
+- **Unexpected observation or failure:**
+  - ChatGPT had updated itself overnight from 26.1209.22210 (38863) to 26.1209.41427 (40556), so the build named in the task could no longer be rehearsed.
+  - The first probe stopped at `WINDOW_INVENTORY_MISMATCH` before any focus change.
+  - The first rehearsal that got past focus stopped at `REHEARSAL_WINDOW_LEFT_OPEN`, although the temporary window had closed.
+- **Evidence:**
+  - Read-only Accessibility probe (error codes, PIDs, and bundle IDs only). The system-wide `kAXFocusedApplicationAttribute` answers `-25204` (`cannotComplete`) in all three contexts:
+    - this session (a child of the Claude app, trusted);
+    - Terminal.app (trusted);
+    - a `launchctl submit` job (not trusted). There, every per-app query answers `-25211` (`apiDisabled`), but the system-wide query still answers `-25204`: it fails before any trust check. The cause is in macOS 27.3, not in the calling context.
+  - In the same probes, the frontmost app's own `AXFrontmost` was `true` and every other app's was `false`.
+  - WindowServer's on-screen list is not a reliable frontmost witness on its own:
+    - its first layer-0 window was a 12×52 tiling handle owned by macOS WindowManager, an accessory app;
+    - twice its first regular-app window belonged to ChatGPT while Claude or Terminal was the active app (two displays).
+  - With a chat open, ChatGPT 26.1209 sets the window title (WindowServer `kCGWindowName` and AX title) to the chat's title instead of `ChatGPT`. `countStandardWindows` accepted only the literal `ChatGPT` and counted the window as an ambiguous unnamed one.
+  - After the rehearsal closed its window, Accessibility dropped it at once. WindowServer kept an off-screen layer-0 record of it with the same title and frame for about 9.6 s (sampled every ~0.4 s).
+  - Copy deeplink (Cmd+Opt+L posted to ChatGPT's PID) wrote the link once the window showed a chat. The 26.1209 renderer binds its `copy-deeplink` handler only while a chat header with a conversation ID is mounted, so the 2026-12-13 `COPY_LINK_MISSING` was the home page, not the new desktop-shell RPC.
+  - Static re-inspection of 26.1209.41427's `app.asar` matched the four gated facts:
+    - `copyDeeplink` on `CmdOrCtrl+Alt+L`, a hidden menu item that works while hidden, sent to `BrowserWindow.getFocusedWindow()` or else a fallback window;
+    - the keymap schema `{command, key|null, version: 1?}`;
+    - `getOrCreateNavigationWindow` routing to the most recently active primary window;
+    - File > New Window behind `multiWindow` (enabled on this install).
+- **Approaches tried:**
+  - **Attempt:** Fall back, when the system-wide query answers `cannotComplete` or `noValue`, to the first on-screen layer-0 window's owner, confirmed by that app's own `AXFrontmost`.
+    - **Outcome:** Partial.
+    - **Why:** WindowManager's tiling handle sat on top, so the candidate was never an app that could be frontmost.
+  - **Attempt:** Same fallback, but only windows of regular (Dock) applications count, and the candidate's own `AXFrontmost` must be true.
+    - **Outcome:** Worked.
+    - **Why:** The probe and the rehearsal focused ChatGPT and passed every focus recheck. If the WindowServer order and the active app disagree, the candidate denies `AXFrontmost` and the answer is nil (fail closed).
+  - **Attempt:** Identify a WindowServer record as a ChatGPT window when its name is `ChatGPT` or the exact title of an Accessibility standard window with the same frame.
+    - **Outcome:** Worked.
+    - **Why:** `count-standard-windows` returned the one window and no ambiguity.
+  - **Attempt:** Check the original inventory immediately after closing the rehearsal window.
+    - **Outcome:** Did not work.
+    - **Why:** The lingering off-screen record matched the original window's title and frame within 2 points, so it counted as a second window.
+  - **Attempt:** Wait, bounded, until the inventory again equals the original window IDs.
+    - **Outcome:** Worked.
+    - **Why:** The rehearsal passed (1 of 1 windows reopened, verified, closed; clipboard restored) after a wait of about 9.6 s inside a 10 s bound. The bound is now 20 s for margin.
+- **Root cause:** Three independent changes, each failing closed:
+  1. macOS 27.3 no longer answers the system-wide focused-application attribute.
+  2. ChatGPT 26.1209 titles windows with their chat.
+  3. ChatGPT 26.1209 (Electron) destroys a closed window's WindowServer record about 10 s after Accessibility drops it.
+
+  The earlier `COPY_LINK_MISSING` came from a window without a selected chat.
+- **Resolution:**
+  - `scripts/CodexWindowFrontmostApplication.swift` decides the frontmost app (`resolveFrontmostApplication`, `keyboardFocusIsProven`). `SystemWindowTaskProbe` supplies the live witnesses; `hasKeyboardFocus` and the restore's `frontmostApplication` use the same decision.
+  - `windowServerRecordIsStandardWindow` identifies chat-titled windows.
+  - The rehearsal waits up to `closedWindowRecordTimeout` (20 s) for its original inventory.
+  - `inspectedDesktopBuilds` gains 26.1209.41427/40556 only. 26.1209.22210/38863 stays refused because it never had a live rehearsal.
+- **Verification:**
+  - Red-first Swift tests:
+    - `tests/CodexWindowFrontmostApplicationTests.swift`: each of `cannotComplete` and `noValue` falls back; every other `AXError` fails closed without consulting another witness; disagreeing witnesses fail closed.
+    - `tests/CodexWindowSafetyChecksTests.swift`: chat-title identification.
+    - `rehearsalWaitsForAClosedWindowToLeaveWindowServer` in `tests/CodexWindowTaskSessionCoreTests.swift`: a record within the bound passes; one past it is still `REHEARSAL_WINDOW_LEFT_OPEN`.
+    - Each failed against the previous code before the fix.
+  - Live, with the installed `cxi` and the scratch helper:
+    - `probe-tasks`: 1 window, distinct link, clipboard restored;
+    - `rehearse-task-restore`: 1 of 1 verified, extra window closed, clipboard restored;
+    - afterwards `count-standard-windows` returned the original single window ID.
+- **Prevention/follow-up:**
+  - Run the rehearsal again with several windows; multiwindow restore and cold-task mounting remain unproven live, and automatic switching stays disabled.
+  - After the installer re-signs the helper, verify the launchd-origin Accessibility grant before relying on the restore from the daemon.
+  - When ChatGPT updates again, the helper refuses the new build until it is re-inspected and rehearsed.
+- **Reusable learning:**
+  - Do not take one Accessibility or WindowServer reading as proof of focus. Pair an independent candidate (WindowServer's front regular-app window) with the app's own claim (`AXFrontmost`), and accept only when both agree.
+  - Never identify an app's windows by a fixed title. Match WindowServer records to Accessibility windows by title and frame.
+  - After closing a window, wait for the inventory with a bound instead of reading it once.
+- **References:** `2026-12-13-window-rehearsal-blocked-on-macos-27-3-focus-query.md`, `scripts/CodexWindowFrontmostApplication.swift`, `scripts/CodexWindowTaskProbe.swift`, `scripts/CodexWindowSafetyChecks.swift`, `scripts/codex-window-restore.swift` (`countStandardWindows`), `scripts/CodexWindowTaskSessionCore.swift` (`rehearse`), `scripts/CodexWindowTaskProbeValidation.swift`.

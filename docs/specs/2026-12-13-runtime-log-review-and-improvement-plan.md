@@ -14,8 +14,9 @@ Progress (2026-12-13):
   stale 2026-09-12 checkout copy and an old `codex-mon` binary removed.
 - P5: #62 names an absent Desktop IPC router at once and marks owner-routed
   recovery unavailable on such builds; #63 names the Codex CLI's managed
-  app-server daemon after a switch. The window-helper allowlist for 26.1209 and
-  the live switch check are blocked (see P5 below).
+  app-server daemon after a switch. The live switch check is blocked (see P5
+  below). The window-helper allowlist now holds 26.1209.41427/40556, whose
+  live rehearsal passed on 2026-12-14.
 - P6: the F1 binding streaks come from Desktop 26.1209 switching workspaces
   inside one sign-in; fixed in #68 (`5178ae1`) and installed, see P6 below.
 
@@ -144,6 +145,13 @@ Results (2026-12-13):
    queued follow-ups and reports nothing back. The allowlist was not extended:
    the live rehearsal failed
    (`docs/leanings/2026-12-13-window-rehearsal-blocked-on-macos-27-3-focus-query.md`).
+   Update 2026-12-14: ChatGPT had updated itself to 26.1209.41427 (40556).
+   After three helper fixes (a per-app focus witness on macOS 27.3, window
+   inventory by chat title, and a bounded wait for a closed window's
+   WindowServer record) the probe and the rehearsal passed live with one
+   window, and the allowlist holds that build only; 26.1209.22210/38863 was
+   never rehearsed
+   (`docs/leanings/2026-12-14-window-rehearsal-passes-on-macos-27-3-and-chatgpt-26-1209.md`).
 
 ### P6 — One ChatGPT sign-in shared by several workspaces (F1 root cause)
 

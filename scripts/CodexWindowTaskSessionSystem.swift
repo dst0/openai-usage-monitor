@@ -15,7 +15,7 @@ protocol WindowTaskSessionSystem: WindowTaskProbeSystem {
   func pressNewWindow() -> Bool
   /// A full-screen window has its own Space and cannot be placed by frame.
   func isFullScreen(_ window: Window) -> Bool
-  /// The process of the system-wide frontmost application, if readable.
+  /// The frontmost application, if `resolveFrontmostApplication` can prove it.
   func frontmostApplication() -> Int32?
   func isDesktop(_ application: Int32) -> Bool
   /// Best effort; macOS may decline to activate another app.
@@ -71,6 +71,10 @@ let taskNavigationTimeout: TimeInterval = 12
 let taskNavigationAttempts = 2
 let taskNavigationPollInterval: TimeInterval = 0.5
 let windowCloseTimeout: TimeInterval = 3
+/// After Accessibility drops a closed window, WindowServer can keep its
+/// record, off-screen, for about ten seconds (ChatGPT 26.1209.41427); the
+/// rehearsal waits this long for the original window inventory to return.
+let closedWindowRecordTimeout: TimeInterval = 20
 /// A rehearsal window is offset from its original so frames stay distinct.
 let rehearsalFrameOffset: CGFloat = 40
 

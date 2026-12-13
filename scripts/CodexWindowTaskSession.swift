@@ -48,15 +48,7 @@ extension SystemWindowTaskProbe: WindowTaskSessionSystem {
     }
   }
 
-  func frontmostApplication() -> Int32? {
-    var raw: AnyObject?
-    var pid: pid_t = 0
-    guard AXUIElementCopyAttributeValue(
-      AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &raw) == .success,
-      let raw, CFGetTypeID(raw) == AXUIElementGetTypeID(),
-      AXUIElementGetPid(raw as! AXUIElement, &pid) == .success else { return nil }
-    return pid
-  }
+  func frontmostApplication() -> Int32? { resolveFrontmostApplication(self) }
 
   func isDesktop(_ application: Int32) -> Bool { application == process.pid }
 

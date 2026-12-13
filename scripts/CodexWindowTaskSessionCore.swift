@@ -6,7 +6,8 @@ import Foundation
 /// Desktop sends a task link to its most recently focused primary window.
 /// File > New Window can create that window before it is keyed, so the helper
 /// focuses the unique new window before sending a link. The route and menu
-/// were statically inspected in ChatGPT 26.924.22138, 26.928.31416, and 26.1120.50957. Each
+/// were statically inspected in ChatGPT 26.924.22138, 26.928.31416, 26.1120.50957, and
+/// 26.1209.41427. Each
 /// link is sent only while Accessibility shows the target window focused,
 /// and the copied link of that window must equal the task before it counts.
 final class WindowTaskSession<System: WindowTaskSessionSystem> {
@@ -194,7 +195,11 @@ final class WindowTaskSession<System: WindowTaskSessionSystem> {
     // An AX element becoming invalid does not prove the OS window closed.
     // The exact original WindowServer/Accessibility inventory must return,
     // including when an opened window could not be observed for cleanup.
-    let originalInventoryRestored = (try? system.windowIDs()) == ids
+    // WindowServer keeps a closed Electron window's record, off-screen, for
+    // some seconds after Accessibility drops it, so wait for the inventory.
+    let originalInventoryRestored = closed && reader.waitFor(
+      closedWindowRecordTimeout, pollInterval: newWindowPollInterval
+    ) { (try? system.windowIDs()) == ids }
     refocus(focused.map { windows[$0] })
     let clipboardRestored = reader.finishVisibleChanges()
     guard closed && originalInventoryRestored else {

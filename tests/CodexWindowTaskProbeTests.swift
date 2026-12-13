@@ -117,8 +117,13 @@ struct CodexWindowTaskProbeTests {
       bundleIdentifier: "com.openai.codex", version: "26.928.31416", buildNumber: "12553"))
     precondition(isVerifiedDesktopBuild(
       bundleIdentifier: "com.openai.codex", version: "26.1120.50957", buildNumber: "30866"))
+    precondition(isVerifiedDesktopBuild(
+      bundleIdentifier: "com.openai.codex", version: "26.1209.41427", buildNumber: "40556"))
     // Every version/build pair outside the diagonal of inspected pairs is refused.
-    let pairs = [("26.924.22138", "11645"), ("26.928.31416", "12553"), ("26.1120.50957", "30866")]
+    let pairs = [
+      ("26.924.22138", "11645"), ("26.928.31416", "12553"), ("26.1120.50957", "30866"),
+      ("26.1209.41427", "40556"),
+    ]
     for (i, version) in pairs.map(\.0).enumerated() {
       for (j, build) in pairs.map(\.1).enumerated() where i != j {
         precondition(!isVerifiedDesktopBuild(
@@ -141,6 +146,12 @@ struct CodexWindowTaskProbeTests {
       ("com.openai.chat", "26.924.22138", "11645"), ("com.openai.codex", "26.924.22138", "11646"),
       ("com.openai.codex", nil, "11645"), (nil, "26.924.22138", "11645"),
       ("com.openai.codex", "26.924.22138", nil),
+      // 26.1209.22210 was inspected only statically; it was replaced before a
+      // live rehearsal could run on it.
+      ("com.openai.codex", "26.1209.22210", "38863"),
+      ("com.openai.codex", "26.1209.41427", "40557"), ("com.openai.codex", "26.1209.41428", "40556"),
+      ("com.openai.codex", "26.1209.4142", "40556"), ("com.openai.chat", "26.1209.41427", "40556"),
+      ("com.openai.codex", "26.1209.41427", "38863"), ("com.openai.codex", "26.1209.22210", "40556"),
     ] as [(String?, String?, String?)] {
       precondition(!isVerifiedDesktopBuild(bundleIdentifier: identifier, version: version, buildNumber: build))
     }

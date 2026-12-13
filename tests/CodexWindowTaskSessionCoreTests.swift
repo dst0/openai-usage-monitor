@@ -39,6 +39,7 @@ struct CodexWindowTaskSessionCoreTests {
     recheckCatchesLastAttemptMisroute()
     rehearsalOpensChecksAndClosesOnlyItsOwnWindows()
     rehearsalCleansUpAfterEveryFailure()
+    rehearsalWaitsForAClosedWindowToLeaveWindowServer()
     rehearsalDoesNotClaimUnreadableOpenWindowClosed()
     rehearsalDoesNotTrustStaleAXElementAsProofOfClosure()
     rehearsalClosesFocusedNewWindowWhenItsInventoryReadFails()
@@ -543,6 +544,30 @@ struct CodexWindowTaskSessionCoreTests {
     precondition(failure(rehearse(unreadableLate)) == .rehearsalWindowLeftOpen)
     unreadableLate.pause(2)
     precondition(unreadableLate.alive == [0, 1])
+  }
+
+  /// ChatGPT 26.1209 drops a closed window from Accessibility at once, but
+  /// WindowServer keeps listing it off-screen for about ten seconds.
+  static func rehearsalWaitsForAClosedWindowToLeaveWindowServer() {
+    let desktop = FakeDesktop()
+    desktop.focus(desktop.addWindow(f0, task: a))
+    desktop.closedRecordLinger = closedWindowRecordTimeout - 1
+    guard case .success(let result) = rehearse(desktop) else { fatalError("lingering record failed") }
+    precondition(result.windowIDs == [100] && result.verified == 1 && result.clipboardRestored)
+    precondition(desktop.alive == [0] && (try! desktop.windowIDs()) == [100])
+    // A record that outlives the wait is still a window left open.
+    let stuck = FakeDesktop()
+    stuck.focus(stuck.addWindow(f0, task: a))
+    stuck.closedRecordLinger = closedWindowRecordTimeout + 1
+    precondition(failure(rehearse(stuck)) == .rehearsalWindowLeftOpen)
+    precondition(stuck.alive == [0])
+    // The wait never stands in for a close that failed.
+    let refused = FakeDesktop()
+    refused.focus(refused.addWindow(f0, task: a))
+    refused.closeSucceeds = false
+    let started = refused.clock
+    precondition(failure(rehearse(refused)) == .rehearsalWindowLeftOpen)
+    precondition(refused.clock - started < closedWindowRecordTimeout)
   }
 
   static func rehearsalDoesNotClaimUnreadableOpenWindowClosed() {

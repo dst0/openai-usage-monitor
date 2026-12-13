@@ -172,12 +172,14 @@ func captureBannerWindow(_ process: (pid: pid_t, birth: String)) -> CaptureRecor
 
 /// Throws instead of exiting, so a window-task command that already changed
 /// focus or the clipboard can still put the clipboard back.
-func standardWindowFrames(_ pid: pid_t) throws -> [CGRect] {
+/// Every Accessibility standard window's frame and title. An unreadable title
+/// is kept as nil: it identifies no WindowServer record.
+func standardWindows(_ pid: pid_t) throws -> [(frame: CGRect, title: String?)] {
   let app = AXUIElementCreateApplication(pid)
   var rawWindows: AnyObject?
   guard AXUIElementCopyAttributeValue(app, kAXWindowsAttribute as CFString, &rawWindows) == .success,
     let windows = rawWindows as? [AXUIElement] else { throw WindowTaskProbeFailure.windowAccessFailed }
-  var frames: [CGRect] = []
+  var frames: [(frame: CGRect, title: String?)] = []
   for window in windows {
     var rawSubrole: AnyObject?
     guard AXUIElementCopyAttributeValue(window, kAXSubroleAttribute as CFString, &rawSubrole) == .success,
@@ -186,7 +188,7 @@ func standardWindowFrames(_ pid: pid_t) throws -> [CGRect] {
     guard let position = decodeAXPoint(copyAXValue(window, kAXPositionAttribute as String)),
       let size = decodeAXSize(copyAXValue(window, kAXSizeAttribute as String)),
       size.width >= 300, size.height >= 250 else { throw WindowTaskProbeFailure.windowGeometryFailed }
-    frames.append(CGRect(origin: position, size: size))
+    frames.append((CGRect(origin: position, size: size), copyAXValue(window, kAXTitleAttribute as String) as? String))
   }
   return frames
 }
@@ -202,7 +204,8 @@ func countStandardWindows(_ process: (pid: pid_t, birth: String)) throws -> Wind
   if let denied = windowInventoryPermissionFailure(
     accessibilityTrusted: accessibilityTrusted, screenRecordingAllowed: screenRecordingAllowed
   ) { throw denied }
-  let axFrames = try standardWindowFrames(process.pid)
+  let axWindows = try standardWindows(process.pid)
+  let axFrames = axWindows.map { $0.frame }
   guard let windows = CGWindowListCopyWindowInfo(
     [.optionAll, .excludeDesktopElements], kCGNullWindowID
   ) as? [[String: Any]] else { throw WindowTaskProbeFailure.windowAccessFailed }
@@ -227,7 +230,9 @@ func countStandardWindows(_ process: (pid: pid_t, birth: String)) throws -> Wind
       ambiguous += 1
       continue
     }
-    guard name == "ChatGPT" else {
+    guard windowServerRecordIsStandardWindow(
+      name: name, frame: CGRect(x: x, y: y, width: width, height: height), standardWindows: axWindows
+    ) else {
       if unidentifiedWindowIsAmbiguous(
         info, frame: CGRect(x: x, y: y, width: width, height: height), standardFrames: axFrames
       ) { ambiguous += 1 }

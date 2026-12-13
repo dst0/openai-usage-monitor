@@ -72,11 +72,14 @@ func uniqueWindowFrameMapping(
 /// File > New Window when multiwindow is enabled. Another build is refused
 /// until its bundle is re-inspected. This proves static routing, not that a
 /// cold task will mount after an account change.
+/// 26.1209.41427 also passed a live rehearsal on macOS 27.3; its Copy deeplink
+/// writes only while the window shows a chat.
 let verifiedDesktopBundleIdentifier = "com.openai.codex"
 private let inspectedDesktopBuilds = [
   (version: "26.924.22138", build: "11645"),
   (version: "26.928.31416", build: "12553"),
   (version: "26.1120.50957", build: "30866"),
+  (version: "26.1209.41427", build: "40556"),
 ]
 
 func isVerifiedDesktopBuild(bundleIdentifier: String?, version: String?, buildNumber: String?) -> Bool {

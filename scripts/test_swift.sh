@@ -153,6 +153,7 @@ swiftc \
     scripts/CodexWindowSafetyChecks.swift \
     scripts/CodexWindowTaskProbeValidation.swift \
     scripts/CodexWindowTaskProbeKeyboard.swift \
+    scripts/CodexWindowFrontmostApplication.swift \
     scripts/CodexWindowTaskProbeCore.swift \
     scripts/CodexWindowTaskSessionSystem.swift \
     scripts/CodexWindowTaskSessionCore.swift \
@@ -191,6 +192,15 @@ swiftc -parse-as-library \
     tests/CodexWindowTaskProbeTests.swift \
     -o "${TMP_BIN_DIR}/codex-window-task-probe_test"
 "${TMP_BIN_DIR}/codex-window-task-probe_test"
+
+echo "👉 Running frontmost application witness tests..."
+swiftc -parse-as-library \
+    -target "$(uname -m)-apple-macosx13.0" \
+    -framework ApplicationServices \
+    scripts/CodexWindowFrontmostApplication.swift \
+    tests/CodexWindowFrontmostApplicationTests.swift \
+    -o "${TMP_BIN_DIR}/codex-window-frontmost-application_test"
+"${TMP_BIN_DIR}/codex-window-frontmost-application_test"
 
 echo "👉 Running selected-task probe sequencing tests..."
 swiftc -parse-as-library \
