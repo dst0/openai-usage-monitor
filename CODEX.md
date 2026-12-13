@@ -379,7 +379,7 @@ restart before credentials change. This holds when
 `preserve_window_bounds_on_restart=false`; that setting controls geometry only.
 
 Desktop gives Monitor no window-to-task interface. Inspection of ChatGPT
-26.924.22138, 26.928.31416, and 26.1120.50957 (read-only, from their bundles) shows that it persists
+26.924.22138, 26.928.31416, 26.1120.50957, and 26.1209.41427 (read-only, from their bundles) shows that it persists
 only one `electron-main-window-bounds` record, relaunches one primary window
 without a task, sends a `codex://threads/<id>` link to its most recently
 focused primary window (focus events update that choice), and opens a
@@ -462,7 +462,7 @@ any visible change they require the account's `~/.codex` as the Codex home
 (resolved from the user database, not `$HOME`), hold the switch/recovery
 operation lock for the whole run, and refuse a keymap entry that names
 `copyDeeplink` or binds the L key, more than one ChatGPT process, a build
-other than 26.924.22138 (11645), 26.928.31416 (12553), or 26.1120.50957 (30866), or a bundle changed since launch, a macOS
+other than 26.924.22138 (11645), 26.928.31416 (12553), 26.1120.50957 (30866), or 26.1209.41427 (40556), or a bundle changed since launch, a macOS
 App Shortcut on Cmd+Opt+L, a keyboard layout on which that key does not type
 `l` with Command held, missing Accessibility or event-posting access,
 pasteboard access set to deny, and minimized windows. ChatGPT 26.924.22138
@@ -588,6 +588,24 @@ checks (Copy deeplink binding, `keybindings.json` shape, most-recently-active
 primary-window routing, File > New Window under `multiWindow`) matched. Its
 cold-task thread-read behavior was not re-inspected, and no live rehearsal has
 passed on it.
+ChatGPT updated itself to 26.1209.41427 (build 40556) on 2026-12-13, replacing
+26.1209.22210 (38863) before a live run on it; only 26.1209.41427 is accepted.
+The same static checks matched (Copy deeplink is now a desktop-shell call to
+the focused window, else a fallback window, and the renderer writes a link
+only while that window shows a chat). On 2026-12-14, on macOS 27.3,
+`cxi window probe-tasks` and `cxi window rehearse-task-restore` passed live
+with one window showing a chat. Three changes made that possible: macOS 27.3
+answers the system-wide focused-application query for no app (`cannotComplete`
+or `noValue`, in an interactive session, Terminal, and launchd alike), so the
+helper accepts, while the session is unlocked on the console, the regular app
+that owns WindowServer's front layer-0 window when that app's own
+`AXFrontmost` is true; 26.1209 titles a window with its
+chat, so the window inventory also identifies a record by the exact title and
+frame of an Accessibility standard window; and WindowServer keeps a closed
+window's record off-screen for about 10 s, so the rehearsal, after putting
+focus and the clipboard back, waits up to 20 s for its exact original
+inventory. No restart, switch, cold-task mount, or
+multiwindow restore was run.
 
 The Menu Bar's APP quota comes from `desktop-app-session.json` only when its
 saved account is bound to the exact live ChatGPT PID and process birth time.

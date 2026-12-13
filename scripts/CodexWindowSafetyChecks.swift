@@ -40,6 +40,19 @@ func unidentifiedWindowIsAmbiguous(
   return standardFrames.contains { framesMatch($0, frame) }
 }
 
+/// A WindowServer record is a ChatGPT standard window when WindowServer names
+/// it "ChatGPT", or when its name is the exact, non-empty title of an
+/// Accessibility standard window with the same frame. ChatGPT 26.1209 titles
+/// a window with the chat it shows, so a window with a chat open is no longer
+/// named "ChatGPT". Any other name leaves the record unidentified.
+func windowServerRecordIsStandardWindow(
+  name: String, frame: CGRect, standardWindows: [(frame: CGRect, title: String?)]
+) -> Bool {
+  if name == "ChatGPT" { return true }
+  guard !name.isEmpty else { return false }
+  return standardWindows.contains { $0.title == name && framesMatch($0.frame, frame) }
+}
+
 func framesMatch(_ left: CGRect, _ right: CGRect) -> Bool {
   abs(left.minX - right.minX) <= 2 && abs(left.minY - right.minY) <= 2 &&
     abs(left.width - right.width) <= 2 && abs(left.height - right.height) <= 2

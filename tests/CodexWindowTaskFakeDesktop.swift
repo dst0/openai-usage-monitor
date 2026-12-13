@@ -4,7 +4,8 @@ import Foundation
 /// A scripted Desktop for `WindowTaskSession`: windows with frames and
 /// selected tasks, keyboard focus, Desktop's most recently focused window
 /// (where a task link lands), File > New Window, and a pasteboard. It models
-/// the routing inspected in ChatGPT 26.924.22138, 26.928.31416, and 26.1120.50957, not a live app.
+/// the routing inspected in ChatGPT 26.924.22138, 26.928.31416, 26.1120.50957, and
+/// 26.1209.41427, not a live app.
 final class FakeDesktop: WindowTaskSessionSystem {
   typealias Window = Int
   var log: [String] = []
@@ -30,6 +31,18 @@ final class FakeDesktop: WindowTaskSessionSystem {
   /// Accessibility refuses a focus request for an opened window.
   var newWindowsRefuseFocus = false
   var closeSucceeds = true
+  /// Seconds WindowServer keeps listing a closed window, off-screen, after
+  /// Accessibility dropped it (about 10 s on ChatGPT 26.1209).
+  var closedRecordLinger: TimeInterval = 0
+  var lingering: [(window: Int, until: TimeInterval)] = []
+  /// The live inventory refuses to count while a lingering record matches no
+  /// Accessibility window, instead of listing it.
+  var lingeringRecordsThrow = false
+  /// The user closes this original window once the clipboard was put back.
+  var userClosesAfterRestore: Int?
+  /// The close action reports failure although the window closes.
+  var closeReportsFailure = false
+  var restoredAt: TimeInterval?
   /// Simulates an Accessibility liveness read failing for an open window.
   var unreadableLiveness: Set<Int> = []
   /// AX says its element is invalid while WindowServer still lists the window.
@@ -116,7 +129,15 @@ final class FakeDesktop: WindowTaskSessionSystem {
     guard let from = birthFailsFromCheck else { return true }
     return birthChecks < from
   }
-  func windowIDs() throws -> [UInt32] { alive.map { UInt32(100 + $0) } }
+  func windowIDs() throws -> [UInt32] {
+    if let window = userClosesAfterRestore, restoredAt != nil {
+      alive.removeAll { $0 == window }
+      userClosesAfterRestore = nil
+    }
+    let records = lingering.filter { $0.until > clock }.map { $0.window }
+    if lingeringRecordsThrow && !records.isEmpty { throw WindowTaskProbeFailure.windowInventoryMismatch }
+    return (alive + records).map { UInt32(100 + $0) }
+  }
   func mappedWindows(_ ids: [UInt32]) throws -> [Int] {
     let windows = ids.map { Int($0) - 100 }
     // Like the real mapping, equal frames cannot be told apart.
@@ -165,6 +186,7 @@ final class FakeDesktop: WindowTaskSessionSystem {
     guard let preserved, changeCount == expectedChangeCount else { return false }
     write(preserved.text ?? "")
     log.append("restored")
+    restoredAt = clock
     return true
   }
   func frame(_ window: Int) -> CGRect? { frames[window] }
@@ -230,8 +252,9 @@ final class FakeDesktop: WindowTaskSessionSystem {
     log.append("close \(window)")
     guard closeSucceeds else { return false }
     alive.removeAll { $0 == window }
+    if closedRecordLinger > 0 { lingering.append((window, clock + closedRecordLinger)) }
     if focused == window { focused = alive.last }
-    return true
+    return !closeReportsFailure
   }
   func isWindowAlive(_ window: Int) throws -> Bool {
     if unreadableLiveness.contains(window) { throw WindowTaskProbeFailure.windowAccessFailed }

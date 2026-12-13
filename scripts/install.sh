@@ -646,6 +646,7 @@ if [ -f "${PROJECT_DIR}/scripts/codex-window-restore.swift" ]; then
         "${PROJECT_DIR}/scripts/CodexWindowSafetyChecks.swift" \
         "${PROJECT_DIR}/scripts/CodexWindowTaskProbeValidation.swift" \
         "${PROJECT_DIR}/scripts/CodexWindowTaskProbeKeyboard.swift" \
+        "${PROJECT_DIR}/scripts/CodexWindowFrontmostApplication.swift" \
         "${PROJECT_DIR}/scripts/CodexWindowTaskProbeCore.swift" \
         "${PROJECT_DIR}/scripts/CodexWindowTaskSessionSystem.swift" \
         "${PROJECT_DIR}/scripts/CodexWindowTaskSessionCore.swift" \

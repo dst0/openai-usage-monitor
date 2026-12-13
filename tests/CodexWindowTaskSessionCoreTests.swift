@@ -39,6 +39,7 @@ struct CodexWindowTaskSessionCoreTests {
     recheckCatchesLastAttemptMisroute()
     rehearsalOpensChecksAndClosesOnlyItsOwnWindows()
     rehearsalCleansUpAfterEveryFailure()
+    rehearsalWaitsForAClosedWindowToLeaveWindowServer()
     rehearsalDoesNotClaimUnreadableOpenWindowClosed()
     rehearsalDoesNotTrustStaleAXElementAsProofOfClosure()
     rehearsalClosesFocusedNewWindowWhenItsInventoryReadFails()
@@ -543,6 +544,55 @@ struct CodexWindowTaskSessionCoreTests {
     precondition(failure(rehearse(unreadableLate)) == .rehearsalWindowLeftOpen)
     unreadableLate.pause(2)
     precondition(unreadableLate.alive == [0, 1])
+  }
+
+  /// ChatGPT 26.1209 drops a closed window from Accessibility at once, but
+  /// WindowServer keeps listing it off-screen for about ten seconds.
+  static func rehearsalWaitsForAClosedWindowToLeaveWindowServer() {
+    let desktop = FakeDesktop()
+    desktop.focus(desktop.addWindow(f0, task: a))
+    desktop.closedRecordLinger = closedWindowRecordTimeout - 1
+    guard case .success(let result) = rehearse(desktop) else { fatalError("lingering record failed") }
+    precondition(result.windowIDs == [100] && result.verified == 1 && result.clipboardRestored)
+    precondition(desktop.alive == [0] && (try! desktop.windowIDs()) == [100])
+    // Focus and the user's clipboard come back before the wait, so an
+    // interrupted wait cannot leave ChatGPT's link on the clipboard.
+    precondition(desktop.focused == 0 && desktop.text == "user clipboard")
+    precondition(desktop.clock - desktop.restoredAt! >= desktop.closedRecordLinger - 1)
+    // The linger observed live on ChatGPT 26.1209.41427, while the inventory
+    // refuses to count as it does live.
+    let observed = FakeDesktop()
+    observed.focus(observed.addWindow(f0, task: a))
+    observed.closedRecordLinger = 10
+    observed.lingeringRecordsThrow = true
+    guard case .success = rehearse(observed) else { fatalError("observed linger failed") }
+    // A record that outlives the wait is still a window left open.
+    let stuck = FakeDesktop()
+    stuck.focus(stuck.addWindow(f0, task: a))
+    stuck.closedRecordLinger = closedWindowRecordTimeout + 1
+    precondition(failure(rehearse(stuck)) == .rehearsalWindowLeftOpen)
+    precondition(stuck.alive == [0])
+    // The wait never stands in for a close that failed.
+    let refused = FakeDesktop()
+    refused.focus(refused.addWindow(f0, task: a))
+    refused.closeSucceeds = false
+    let started = refused.clock
+    precondition(failure(rehearse(refused)) == .rehearsalWindowLeftOpen)
+    precondition(refused.clock - started < closedWindowRecordTimeout)
+    // Nor does a returned inventory make up for a close that reported failure.
+    let unconfirmed = FakeDesktop()
+    unconfirmed.focus(unconfirmed.addWindow(f0, task: a))
+    unconfirmed.closeReportsFailure = true
+    precondition(failure(rehearse(unconfirmed)) == .rehearsalWindowLeftOpen)
+    precondition(unconfirmed.alive == [0])
+    // The same number of windows is not the original inventory: the user
+    // closed an original while the rehearsal window stayed open.
+    let swapped = FakeDesktop()
+    swapped.focus(swapped.addWindow(f0, task: a))
+    swapped.staleLiveness = [1]
+    swapped.userClosesAfterRestore = 0
+    precondition(failure(rehearse(swapped)) == .rehearsalWindowLeftOpen)
+    precondition(swapped.alive == [1])
   }
 
   static func rehearsalDoesNotClaimUnreadableOpenWindowClosed() {

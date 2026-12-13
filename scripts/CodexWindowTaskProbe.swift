@@ -84,21 +84,16 @@ struct SystemWindowTaskProbe: WindowTaskProbeSystem {
     _ = AXUIElementSetAttributeValue(app, kAXFocusedWindowAttribute as CFString, window)
   }
 
-  /// Reads focus live from the Accessibility server. `NSWorkspace` focus
-  /// state is refreshed by notifications that a helper without a run loop
-  /// never processes, so it is not a trustworthy witness here.
+  /// Reads focus live: the frontmost application through
+  /// `resolveFrontmostApplication`, then this process's own focused window.
+  /// `NSWorkspace` focus state is refreshed by notifications that a helper
+  /// without a run loop never processes, so it is not a trustworthy witness.
   func hasKeyboardFocus(_ window: AXUIElement) -> Bool {
-    let systemWide = AXUIElementCreateSystemWide()
-    var rawApp: AnyObject?
-    var focusedPID: pid_t = 0
-    guard AXUIElementCopyAttributeValue(
-      systemWide, kAXFocusedApplicationAttribute as CFString, &rawApp
-    ) == .success, let rawApp, CFGetTypeID(rawApp) == AXUIElementGetTypeID(),
-      AXUIElementGetPid(rawApp as! AXUIElement, &focusedPID) == .success,
-      focusedPID == process.pid else { return false }
-    guard let focused = copyAXValue(app, kAXFocusedWindowAttribute as String),
-      CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
-    return CFEqual(focused, window)
+    keyboardFocusIsProven(self, process: process.pid) {
+      guard let focused = copyAXValue(app, kAXFocusedWindowAttribute as String),
+        CFGetTypeID(focused) == AXUIElementGetTypeID() else { return false }
+      return CFEqual(focused, window)
+    }
   }
 
   /// Menus match a Command shortcut by the character the key types with
@@ -201,6 +196,53 @@ struct SystemWindowTaskProbe: WindowTaskProbeSystem {
     }
     guard frames.count == expected.count else { throw WindowTaskProbeFailure.windowInventoryMismatch }
     return frames
+  }
+}
+
+extension SystemWindowTaskProbe: FrontmostApplicationWitnesses {
+  func systemWideFocusedApplication() -> SystemWideFocusAnswer {
+    var raw: AnyObject?
+    let error = AXUIElementCopyAttributeValue(
+      AXUIElementCreateSystemWide(), kAXFocusedApplicationAttribute as CFString, &raw)
+    guard error == .success else { return .failed(error) }
+    var pid: pid_t = 0
+    guard let raw, CFGetTypeID(raw) == AXUIElementGetTypeID(),
+      AXUIElementGetPid(raw as! AXUIElement, &pid) == .success else { return .failed(.failure) }
+    return .application(pid)
+  }
+
+  /// WindowServer lists on-screen windows front to back. Ordinary app
+  /// windows are in layer 0; menus, panels, the Dock, and the recovery banner
+  /// are above it. Layer 0 also holds windows of apps that are not regular
+  /// Dock apps, such as macOS WindowManager's tiling handles, so the first
+  /// layer-0 window of a regular app counts. A record without a readable
+  /// layer or owner, or whose owner is no running application, fails closed.
+  func windowServerFrontmostOwner() -> Int32? {
+    guard let records = CGWindowListCopyWindowInfo(
+      [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
+    else { return nil }
+    for info in records {
+      guard let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue,
+        let owner = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { return nil }
+      guard layer == 0 else { continue }
+      guard let application = NSRunningApplication(processIdentifier: owner) else { return nil }
+      guard application.activationPolicy == .regular else { continue }
+      return owner
+    }
+    return nil
+  }
+
+  /// The screen-lock flag is absent while the screen is unlocked.
+  func sessionIsUnlockedOnConsole() -> Bool {
+    guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+      (session[kCGSessionOnConsoleKey as String] as? NSNumber)?.boolValue == true else { return false }
+    return (session["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue != true
+  }
+
+  func reportsItselfFrontmost(_ application: Int32) -> Bool {
+    guard let raw = copyAXValue(AXUIElementCreateApplication(application), kAXFrontmostAttribute as String),
+      CFGetTypeID(raw) == CFBooleanGetTypeID() else { return false }
+    return CFBooleanGetValue((raw as! CFBoolean))
   }
 }
 

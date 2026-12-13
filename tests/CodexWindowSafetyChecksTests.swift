@@ -85,6 +85,35 @@ struct CodexWindowSafetyChecksTests {
       unidentified, frame: detachedFrame, standardFrames: [standardFrame]
     ), "A missing window title cannot be trusted")
 
+    // ChatGPT 26.1209 titles a window with its open chat. Such a record is a
+    // standard window only when an Accessibility standard window has exactly
+    // that title and the same frame.
+    let chatTitle = "Fix the flaky build"
+    let titled: [(frame: CGRect, title: String?)] = [(standardFrame, chatTitle)]
+    precondition(windowServerRecordIsStandardWindow(
+      name: "ChatGPT", frame: detachedFrame, standardWindows: []))
+    precondition(windowServerRecordIsStandardWindow(
+      name: chatTitle, frame: standardFrame, standardWindows: titled))
+    precondition(windowServerRecordIsStandardWindow(
+      name: chatTitle, frame: standardFrame.offsetBy(dx: 2, dy: -2), standardWindows: titled))
+    precondition(!windowServerRecordIsStandardWindow(
+      name: chatTitle, frame: standardFrame.offsetBy(dx: 3, dy: 0), standardWindows: titled),
+      "A matching title at another frame is not that window")
+    precondition(!windowServerRecordIsStandardWindow(
+      name: chatTitle, frame: detachedFrame, standardWindows: [(detachedFrame, "Another chat")]),
+      "A matching frame with another title is not that window")
+    precondition(!windowServerRecordIsStandardWindow(
+      name: chatTitle + " ", frame: standardFrame, standardWindows: titled),
+      "Titles must match exactly")
+    precondition(!windowServerRecordIsStandardWindow(
+      name: "", frame: standardFrame, standardWindows: [(standardFrame, "")]),
+      "An empty name never identifies a window")
+    precondition(!windowServerRecordIsStandardWindow(
+      name: chatTitle, frame: standardFrame, standardWindows: [(standardFrame, nil)]),
+      "An unreadable Accessibility title identifies nothing")
+    precondition(!windowServerRecordIsStandardWindow(
+      name: chatTitle, frame: standardFrame, standardWindows: []))
+
     assert(processIdentityMatches(pid, expectedBirth: "1:000001", birthReader: { _ in "1:000001" }))
     assert(!processIdentityMatches(pid, expectedBirth: "1:000001", birthReader: { _ in "1:000002" }))
     assert(!processIdentityMatches(pid, expectedBirth: "1:000001", birthReader: { _ in nil }))
