@@ -17,7 +17,7 @@ Progress (2026-12-13):
   app-server daemon after a switch. The window-helper allowlist for 26.1209 and
   the live switch check are blocked (see P5 below).
 - P6: the F1 binding streaks come from Desktop 26.1209 switching workspaces
-  inside one sign-in; see P6 below.
+  inside one sign-in; fixed in #68 (`5178ae1`) and installed, see P6 below.
 
 ## Scope and sources
 
@@ -221,6 +221,24 @@ Acceptance criteria:
 6. Tests cover the live shape (bind, plan, rotation to every group member,
    switch back, new workspace, auto-heal) and each refusal above; the AGENTS.md
    invariant on accounts sharing an email states this exception.
+
+Results (2026-12-13):
+
+1. #68 merged as `5178ae1` on fully green CI at its exact head. Its tests were
+   pushed first: 19 of them failed on the previous code.
+2. Reinstalled from `main` `5178ae1` at 05:34 UTC; app and CLI signatures
+   verify, and `codex-switcher/target` was cleaned afterwards.
+3. Live, before the reinstall, the old build's last streak (37 failed ticks)
+   had ended at 05:14 UTC because Desktop had moved its sign-in back to the
+   Team workspace. Since the reinstall the daemon has logged no failed tick
+   and no `saved_identity_differs`. The status file names the active account
+   with CLI attribution, and the registry still holds all six accounts. The
+   live tokens carry `login_owner_id` and an access token that confirms the
+   workspace, so every tick now goes through `SharedSignIn`.
+4. The workspace-switched shape itself is covered by tests. It was not live
+   again after the reinstall, so the next workspace switch in ChatGPT still
+   needs watching: the daemon should make the selected workspace active
+   without a failed tick.
 
 ### Backlog (from the learning journal; class a = code work possible now)
 
