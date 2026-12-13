@@ -41,7 +41,9 @@ impl WindowTaskCommand {
     /// the helper's own waits: focus (1 s) and each copy (1.5 s); for a
     /// restore or rehearsal also New Window (up to 30 s), two navigations of
     /// up to 14 s, and, before a second link and in the final pass, one copy
-    /// from every other window, so that part grows with the window count.
+    /// from every other window, so that part grows with the window count. A
+    /// rehearsal also waits once, up to 20 s, for its closed windows to leave
+    /// WindowServer's list.
     pub(super) fn timeout(self, windows: usize) -> Duration {
         let windows = windows.max(1) as u64;
         let per_window = match self {

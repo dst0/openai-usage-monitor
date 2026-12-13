@@ -47,15 +47,24 @@
   The earlier `COPY_LINK_MISSING` came from a window without a selected chat.
 - **Resolution:**
   - `scripts/CodexWindowFrontmostApplication.swift` decides the frontmost app (`resolveFrontmostApplication`, `keyboardFocusIsProven`). `SystemWindowTaskProbe` supplies the live witnesses; `hasKeyboardFocus` and the restore's `frontmostApplication` use the same decision.
+  - An adversarial test review hardened it further:
+    - the fallback also requires the login session to be on the console with the screen unlocked, because `noValue` also means "no app has focus";
+    - a system-wide answer naming no process (PID ≤ 0) is refused;
+    - a layer-0 window whose owner is no running application fails closed instead of being skipped.
   - `windowServerRecordIsStandardWindow` identifies chat-titled windows.
-  - The rehearsal waits up to `closedWindowRecordTimeout` (20 s) for its original inventory.
+  - The rehearsal waits up to `closedWindowRecordTimeout` (20 s) for its exact original inventory. It first puts focus and the clipboard back, so an interrupted wait cannot leave ChatGPT's link on the clipboard.
   - `inspectedDesktopBuilds` gains 26.1209.41427/40556 only. 26.1209.22210/38863 stays refused because it never had a live rehearsal.
 - **Verification:**
   - Red-first Swift tests:
     - `tests/CodexWindowFrontmostApplicationTests.swift`: each of `cannotComplete` and `noValue` falls back; every other `AXError` fails closed without consulting another witness; disagreeing witnesses fail closed.
     - `tests/CodexWindowSafetyChecksTests.swift`: chat-title identification.
-    - `rehearsalWaitsForAClosedWindowToLeaveWindowServer` in `tests/CodexWindowTaskSessionCoreTests.swift`: a record within the bound passes; one past it is still `REHEARSAL_WINDOW_LEFT_OPEN`.
+    - `rehearsalWaitsForAClosedWindowToLeaveWindowServer` in `tests/CodexWindowTaskSessionCoreTests.swift`:
+      - a record within the bound passes, including the observed 10 s linger while the inventory throws;
+      - one past the bound is still `REHEARSAL_WINDOW_LEFT_OPEN`;
+      - an equal window count with different IDs, or a close that reported failure, fails;
+      - clipboard and focus come back before the wait.
     - Each failed against the previous code before the fix.
+    - Mutation checks: comparing window counts instead of IDs, restoring the clipboard after the wait, and dropping the close result are each caught.
   - Live, with the installed `cxi` and the scratch helper:
     - `probe-tasks`: 1 window, distinct link, clipboard restored;
     - `rehearse-task-restore`: 1 of 1 verified, extra window closed, clipboard restored;

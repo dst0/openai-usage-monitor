@@ -14,6 +14,10 @@ protocol FrontmostApplicationWitnesses {
   /// The system-wide element's focused application, read live from the
   /// Accessibility server.
   func systemWideFocusedApplication() -> SystemWideFocusAnswer
+  /// Whether this login session owns the console and its screen is not
+  /// locked. `noValue` also means that no app has focus, as behind the lock
+  /// screen or after a fast user switch.
+  func sessionIsUnlockedOnConsole() -> Bool
   /// The owner of the frontmost on-screen window that a regular (Dock)
   /// application has in WindowServer's normal window layer (layer 0), or nil
   /// when the list cannot be read.
@@ -31,7 +35,8 @@ protocol FrontmostApplicationWitnesses {
 let systemWideFocusUnanswered: [AXError] = [.cannotComplete, .noValue]
 
 /// The frontmost application, or nil when it cannot be proven. A system-wide
-/// answer is used as it is. When that query has no answer, the regular
+/// answer naming a process is used as it is. When that query has no answer
+/// and the session is unlocked on the console, the regular
 /// application that owns WindowServer's front normal-layer window counts only
 /// if its own `AXFrontmost` agrees; the per-app claim of any other application
 /// is never asked, so neither witness decides alone. An active accessory app
@@ -45,9 +50,9 @@ func resolveFrontmostApplication<Witnesses: FrontmostApplicationWitnesses>(
 ) -> Int32? {
   switch witnesses.systemWideFocusedApplication() {
   case .application(let pid):
-    return pid
+    return pid > 0 ? pid : nil
   case .failed(let error):
-    guard systemWideFocusUnanswered.contains(error),
+    guard systemWideFocusUnanswered.contains(error), witnesses.sessionIsUnlockedOnConsole(),
       let owner = witnesses.windowServerFrontmostOwner(), owner > 0,
       witnesses.reportsItselfFrontmost(owner) else { return nil }
     return owner

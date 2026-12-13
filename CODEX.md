@@ -597,12 +597,14 @@ only while that window shows a chat). On 2026-12-14, on macOS 27.3,
 with one window showing a chat. Three changes made that possible: macOS 27.3
 answers the system-wide focused-application query for no app (`cannotComplete`
 or `noValue`, in an interactive session, Terminal, and launchd alike), so the
-helper accepts the regular app that owns WindowServer's front layer-0 window
-when that app's own `AXFrontmost` is true; 26.1209 titles a window with its
+helper accepts, while the session is unlocked on the console, the regular app
+that owns WindowServer's front layer-0 window when that app's own
+`AXFrontmost` is true; 26.1209 titles a window with its
 chat, so the window inventory also identifies a record by the exact title and
 frame of an Accessibility standard window; and WindowServer keeps a closed
-window's record off-screen for about 10 s, so the rehearsal waits up to 20 s
-for its original inventory. No restart, switch, cold-task mount, or
+window's record off-screen for about 10 s, so the rehearsal, after putting
+focus and the clipboard back, waits up to 20 s for its exact original
+inventory. No restart, switch, cold-task mount, or
 multiwindow restore was run.
 
 The Menu Bar's APP quota comes from `desktop-app-session.json` only when its

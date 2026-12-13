@@ -1,19 +1,29 @@
 import ApplicationServices
 
-/// Scripted witnesses: what the system-wide query answers, which process owns
-/// WindowServer's front normal-layer window, and which processes report
-/// themselves frontmost. Every read is logged so a test can prove which
+/// Scripted witnesses: what the system-wide query answers, whether the
+/// session is unlocked on the console, which process owns WindowServer's front
+/// normal-layer window, and which processes report themselves frontmost. Every read is logged so a test can prove which
 /// witnesses a decision consulted.
 final class FakeFocusWitnesses: FrontmostApplicationWitnesses {
   var systemWide: SystemWideFocusAnswer
   var frontOwner: Int32?
   var selfReportedFrontmost: Set<Int32>
+  var unlockedOnConsole: Bool
   var log: [String] = []
 
-  init(_ systemWide: SystemWideFocusAnswer, frontOwner: Int32? = nil, frontmost: Set<Int32> = []) {
+  init(
+    _ systemWide: SystemWideFocusAnswer, frontOwner: Int32? = nil, frontmost: Set<Int32> = [],
+    unlockedOnConsole: Bool = true
+  ) {
     self.systemWide = systemWide
     self.frontOwner = frontOwner
     selfReportedFrontmost = frontmost
+    self.unlockedOnConsole = unlockedOnConsole
+  }
+
+  func sessionIsUnlockedOnConsole() -> Bool {
+    log.append("session")
+    return unlockedOnConsole
   }
 
   func systemWideFocusedApplication() -> SystemWideFocusAnswer {
@@ -49,6 +59,8 @@ struct CodexWindowFrontmostApplicationTests {
 
   static func main() {
     systemWideAnswerIsUsedWithoutOtherWitnesses()
+    aSystemWideAnswerThatIsNoProcessIsRefused()
+    aLockedOrBackgroundSessionNeverFallsBack()
     eachUnansweredCodeFallsBackToTheAppThatOwnsTheFrontWindowAndSaysSo()
     fallbackFailsClosedWhenTheWitnessesDisagree()
     everyOtherErrorFailsClosedWithoutFallback()
@@ -65,13 +77,33 @@ struct CodexWindowFrontmostApplicationTests {
     }
   }
 
+  static func aSystemWideAnswerThatIsNoProcessIsRefused() {
+    for pid: Int32 in [0, -1] {
+      let witnesses = FakeFocusWitnesses(.application(pid), frontOwner: desktop, frontmost: [desktop])
+      precondition(resolveFrontmostApplication(witnesses) == nil)
+      precondition(witnesses.log == ["system-wide"])
+    }
+  }
+
+  /// `noValue` also means no app has focus, as behind the lock screen or
+  /// after a fast user switch, where ChatGPT may still own the front window.
+  static func aLockedOrBackgroundSessionNeverFallsBack() {
+    for code in unanswered {
+      let locked = FakeFocusWitnesses(
+        .failed(code), frontOwner: desktop, frontmost: [desktop], unlockedOnConsole: false)
+      precondition(resolveFrontmostApplication(locked) == nil)
+      precondition(locked.log == ["system-wide", "session"])
+      precondition(!keyboardFocusIsProven(locked, process: desktop) { true })
+    }
+  }
+
   static func eachUnansweredCodeFallsBackToTheAppThatOwnsTheFrontWindowAndSaysSo() {
     for code in unanswered {
       for pid in [desktop, other] {
         let witnesses = FakeFocusWitnesses(.failed(code), frontOwner: pid, frontmost: [pid])
         precondition(resolveFrontmostApplication(witnesses) == pid, "\(code.rawValue)")
         // The per-app claim is asked of WindowServer's front owner only.
-        precondition(witnesses.log == ["system-wide", "window-server", "frontmost \(pid)"])
+        precondition(witnesses.log == ["system-wide", "session", "window-server", "frontmost \(pid)"])
       }
     }
   }
@@ -85,16 +117,16 @@ struct CodexWindowFrontmostApplicationTests {
       // the claim of an app that does not own the front window is never asked.
       let claimOnly = FakeFocusWitnesses(.failed(code), frontOwner: desktop, frontmost: [other])
       precondition(resolveFrontmostApplication(claimOnly) == nil)
-      precondition(claimOnly.log == ["system-wide", "window-server", "frontmost \(desktop)"])
+      precondition(claimOnly.log == ["system-wide", "session", "window-server", "frontmost \(desktop)"])
       // No readable front window: no per-app claim decides alone.
       let noWindow = FakeFocusWitnesses(.failed(code), frontOwner: nil, frontmost: [desktop])
       precondition(resolveFrontmostApplication(noWindow) == nil)
-      precondition(noWindow.log == ["system-wide", "window-server"])
+      precondition(noWindow.log == ["system-wide", "session", "window-server"])
       // A non-positive owner is not a process.
       for owner: Int32 in [0, -1] {
         let invalid = FakeFocusWitnesses(.failed(code), frontOwner: owner, frontmost: [owner])
         precondition(resolveFrontmostApplication(invalid) == nil)
-        precondition(invalid.log == ["system-wide", "window-server"])
+        precondition(invalid.log == ["system-wide", "session", "window-server"])
       }
     }
   }
@@ -105,8 +137,9 @@ struct CodexWindowFrontmostApplicationTests {
       precondition(resolveFrontmostApplication(witnesses) == nil, "\(code.rawValue)")
       precondition(witnesses.log == ["system-wide"], "\(code.rawValue)")
     }
-    // A success code carried as a failure (an answer that was not an
-    // application element) is no answer either.
+    // The live reader never reports `.success` as a failure (an answer that
+    // is not an application element becomes `.failure`); the resolver still
+    // must not treat it as an unanswered query.
     let malformed = FakeFocusWitnesses(.failed(.success), frontOwner: desktop, frontmost: [desktop])
     precondition(resolveFrontmostApplication(malformed) == nil)
   }

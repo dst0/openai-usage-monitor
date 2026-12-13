@@ -192,17 +192,18 @@ final class WindowTaskSession<System: WindowTaskSessionSystem> {
       failure = error
     }
     let closed = close(created)
+    refocus(focused.map { windows[$0] })
+    let clipboardRestored = reader.finishVisibleChanges()
     // An AX element becoming invalid does not prove the OS window closed.
     // The exact original WindowServer/Accessibility inventory must return,
     // including when an opened window could not be observed for cleanup.
     // WindowServer keeps a closed Electron window's record, off-screen, for
-    // some seconds after Accessibility drops it, so wait for the inventory.
+    // some seconds after Accessibility drops it, so wait for the inventory;
+    // focus and the clipboard are already back if the wait is interrupted.
     let originalInventoryRestored = closed && reader.waitFor(
       closedWindowRecordTimeout, pollInterval: newWindowPollInterval
     ) { (try? system.windowIDs()) == ids }
-    refocus(focused.map { windows[$0] })
-    let clipboardRestored = reader.finishVisibleChanges()
-    guard closed && originalInventoryRestored else {
+    guard originalInventoryRestored else {
       throw WindowTaskProbeFailure.rehearsalWindowLeftOpen
     }
     if let failure {

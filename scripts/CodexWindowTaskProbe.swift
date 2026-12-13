@@ -216,7 +216,7 @@ extension SystemWindowTaskProbe: FrontmostApplicationWitnesses {
   /// are above it. Layer 0 also holds windows of apps that are not regular
   /// Dock apps, such as macOS WindowManager's tiling handles, so the first
   /// layer-0 window of a regular app counts. A record without a readable
-  /// layer or owner fails closed.
+  /// layer or owner, or whose owner is no running application, fails closed.
   func windowServerFrontmostOwner() -> Int32? {
     guard let records = CGWindowListCopyWindowInfo(
       [.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]]
@@ -224,11 +224,19 @@ extension SystemWindowTaskProbe: FrontmostApplicationWitnesses {
     for info in records {
       guard let layer = (info[kCGWindowLayer as String] as? NSNumber)?.intValue,
         let owner = (info[kCGWindowOwnerPID as String] as? NSNumber)?.int32Value else { return nil }
-      guard layer == 0,
-        NSRunningApplication(processIdentifier: owner)?.activationPolicy == .regular else { continue }
+      guard layer == 0 else { continue }
+      guard let application = NSRunningApplication(processIdentifier: owner) else { return nil }
+      guard application.activationPolicy == .regular else { continue }
       return owner
     }
     return nil
+  }
+
+  /// The screen-lock flag is absent while the screen is unlocked.
+  func sessionIsUnlockedOnConsole() -> Bool {
+    guard let session = CGSessionCopyCurrentDictionary() as? [String: Any],
+      (session[kCGSessionOnConsoleKey as String] as? NSNumber)?.boolValue == true else { return false }
+    return (session["CGSSessionScreenIsLocked"] as? NSNumber)?.boolValue != true
   }
 
   func reportsItselfFrontmost(_ application: Int32) -> Bool {
