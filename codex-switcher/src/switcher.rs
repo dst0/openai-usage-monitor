@@ -121,5 +121,11 @@ use thread_detection_service::append_eligible_pending;
 use thread_rollout_inspector::inspect_thread_rollout_state_from_lines;
 
 #[cfg(test)]
+#[path = "switcher/shared_sign_in_reconcile.test.rs"]
+mod shared_sign_in_reconcile_tests;
+#[cfg(test)]
+#[path = "switcher/shared_sign_in_switch.test.rs"]
+mod shared_sign_in_switch_tests;
+#[cfg(test)]
 #[path = "switcher.test.rs"]
 mod tests;

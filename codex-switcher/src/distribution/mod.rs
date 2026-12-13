@@ -148,6 +148,17 @@ pub use window_task_restore_phase::WindowTaskRestorePhase;
 pub mod test_account_spec;
 
 #[cfg(test)]
+pub mod test_shared_sign_in;
+
+#[cfg(test)]
+#[path = "shared_sign_in_daemon_sync.test.rs"]
+mod shared_sign_in_daemon_sync_tests;
+
+#[cfg(test)]
+#[path = "shared_sign_in_distribution.test.rs"]
+mod shared_sign_in_distribution_tests;
+
+#[cfg(test)]
 pub mod test_helper;
 
 #[cfg(test)]
