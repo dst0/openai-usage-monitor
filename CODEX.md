@@ -58,7 +58,10 @@ refreshed, logs a repeating tick failure's sanitized cause once with a
 10-minute count, and stops depleted-account wakes after two identical
 failures. A Desktop sign-in it cannot bind to exactly one saved account
 fails the tick with `(reason=<code>)` naming the refusing check, never
-the account.
+the account. When Desktop switches the workspace inside one sign-in, the
+daemon binds the saved account of the selected workspace and saves the
+sign-in's latest refresh token for its other workspaces; `cxi switch` and
+distribution refuse to move between those workspaces (switch in ChatGPT).
 For quota recovery, `state_5.sqlite` `updated_at` orders the 30 candidate
 threads; the four-hour eligibility age comes from the latest quota-error
 `task_complete` rollout event, not the SQLite metadata timestamp.

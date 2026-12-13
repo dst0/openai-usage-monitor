@@ -16,6 +16,8 @@ Progress (2026-12-13):
   recovery unavailable on such builds; #63 names the Codex CLI's managed
   app-server daemon after a switch. The window-helper allowlist for 26.1209 and
   the live switch check are blocked (see P5 below).
+- P6: the F1 binding streaks come from Desktop 26.1209 switching workspaces
+  inside one sign-in; see P6 below.
 
 ## Scope and sources
 
@@ -39,7 +41,7 @@ is recorded here.
 
 | # | Finding | Frequency | Builds | Impact | State |
 | --- | --- | --- | --- | --- | --- |
-| F1 | `Active Desktop credentials could not be uniquely synchronized` fails the daemon tick | ≈4,400 failed ticks before 2026-12-05; ≈530 on the current build in four streaks (longest 37 h, 2026-12-07 to 12-09) | all | High: while it lasts the tick skips the audit line, weekly auto-reset and automatic distribution; the status file cannot attribute CLI quota. The message names no cause, so the streaks cannot be explained from the logs. | **This change** names the cause (P1) |
+| F1 | `Active Desktop credentials could not be uniquely synchronized` fails the daemon tick | ≈4,400 failed ticks before 2026-12-05; ≈530 on the current build in four streaks (longest 37 h, 2026-12-07 to 12-09) | all | High: while it lasts the tick skips the audit line, weekly auto-reset and automatic distribution; the status file cannot attribute CLI quota. The message names no cause, so the streaks cannot be explained from the logs. | **This change** names the cause (P1); root cause and fix in P6 |
 | F2 | Watchdog tick storm (`Immediate quota exhaustion or blocked thread detected`) | 21,943 lines 2026-11-17 to 12-04 (11,299 on one day) | before #56 | High (one usage request per account per tick) | Fixed by #56; 0 since the 2026-12-05 install, replaced by 20 justified `Immediate tick: task blocked by quota` lines in 8 days |
 | F3 | `Daemon tick failed` with no cause | 5,117 | before #55/#56 | Medium (undiagnosable) | Fixed by #55/#56; current lines carry the cause and a 10-minute count |
 | F4 | `Active credential file is missing` / `could not be opened safely` | 13 on the current build, 699 before | all | Low: a Desktop sign-out between sign-ins; each streak ends within one or two ticks | Accepted as correct fail-closed behavior; named by #55 |
@@ -142,6 +144,83 @@ Results (2026-12-13):
    queued follow-ups and reports nothing back. The allowlist was not extended:
    the live rehearsal failed
    (`docs/leanings/2026-12-13-window-rehearsal-blocked-on-macos-27-3-focus-query.md`).
+
+### P6 — One ChatGPT sign-in shared by several workspaces (F1 root cause)
+
+Live evidence, 2026-12-13 (sanitized). ChatGPT Desktop 26.1209 switched the
+selected workspace inside one sign-in. The live `auth.json` then held:
+`tokens.account_id` and the access token's workspace claim and plan naming the
+owner's Plus workspace; an ID token still naming the Team workspace of the same
+email (not refreshed); the refresh token saved under the registry's Team
+account; and two new token fields, `login_owner_id` (equal to the Team
+account's) and `oauth_provenance`. The registry's Plus account of that email
+held tokens from an earlier, separate sign-in with another `login_owner_id`.
+`DaemonAccountSyncService` matched the refresh token to the Team account and
+refused every tick with `reason=saved_identity_differs`; `cxi switch` refused
+with `Active Desktop tokens match a different saved account`. The 2026-12-07
+to 12-11 streaks very likely had the same cause.
+
+How Desktop switches workspaces (static inspection of 26.1209.22210, read-only,
+nothing launched): the renderer calls the bundled app-server's
+`accountSession/switch` with `{sessionId, accountId, allowBrowserLogin}`;
+`accountSession/list` returns `{activeSessionId, sessions:[{sessionId,userId}]}`.
+The app-server's `account_processor::workspace_switching` exchanges the
+session's credentials for the selected `workspace_id`, checks that the result
+names the same user and workspace ("Workspace exchange returned a different user
+or workspace"), refuses while tasks run ("Some threads are still running; retry
+the workspace switch"), may require a browser sign-in for some workspaces, and
+then rewrites `auth.json`. The refresh token was not rotated by the exchange
+(the live refresh token still equals the one saved before the switch) and the ID
+token was not reissued. The Monitor cannot reach that app-server (stdio only,
+see F11), and the exchange endpoint is undocumented.
+
+Terms used below:
+
+- **Selected workspace:** `tokens.account_id`, nonblank and not `default`,
+  confirmed only when the access token's `chatgpt_account_id` claim names the
+  same workspace. A claim naming another workspace is a conflict.
+- **Sign-in group:** the live tokens carry a nonblank `login_owner_id`, and the
+  saved accounts of the same real email whose tokens carry the same
+  `login_owner_id`, or carry none but share the live refresh or ID token. A
+  saved `login_owner_id` that differs, or a saved access token whose user claim
+  differs from the live one, keeps an account out.
+
+Acceptance criteria:
+
+1. The daemon binds the live sign-in to the saved account of its selected
+   workspace (same email; that account may hold an older sign-in of the same
+   email, which the live tokens replace, as the existing re-login rule with
+   email and workspace proof already does) and makes it active. If no account
+   exists for that workspace, it is saved as a new account. The access token's
+   plan claim, not the stale ID token's, sets the plan.
+2. The live refresh or ID token may also be saved under other workspaces of the
+   same sign-in group. Anywhere else it still refuses: another email
+   (`token_saved_under_other_account`), another `login_owner_id`
+   (`login_owner_differs`), a selected workspace that the access token
+   contradicts (`workspace_claims_conflict`, for every live token, with or
+   without `login_owner_id`), the live access token saved under another
+   workspace, a second saved account of the selected workspace sharing the
+   sign-in's token, and live tokens without `login_owner_id` keep the earlier
+   strict rule.
+3. Whenever the live tokens are saved (daemon tick, switch and distribution
+   handoffs), every other account of the sign-in group receives the live
+   refresh token, so no stale copy of a single-use refresh token remains to be
+   written back into `auth.json` later, and the sign-in's `login_owner_id`
+   where it had none, so the link survives the next rotation. Each keeps its
+   own access token, ID token, and workspace.
+4. The registry's duplicate auto-heal never merges two accounts whose real
+   workspaces differ, even when they share a refresh token, nor an entry
+   without a workspace into one of several workspaces holding its token.
+5. `cxi switch` and distribution refuse, before any change, to move between two
+   workspaces of one sign-in group, naming the fix: switch the workspace in
+   ChatGPT; the Monitor follows the selected workspace. Automatic distribution
+   records it as the pre-signal phase `same_sign_in_workspace`, so its backoff
+   applies, and its candidates skip other workspaces of the Desktop's and the
+   CLI's sign-in. The refusal names no account. Switching from or to another
+   sign-in is unchanged.
+6. Tests cover the live shape (bind, plan, rotation to every group member,
+   switch back, new workspace, auto-heal) and each refusal above; the AGENTS.md
+   invariant on accounts sharing an email states this exception.
 
 ### Backlog (from the learning journal; class a = code work possible now)
 

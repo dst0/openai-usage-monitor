@@ -37,15 +37,30 @@ pub fn deduplicate_accounts(accounts: &mut Vec<AccountConfig>) -> HashMap<String
             }
         }
 
-        // Check if an existing account matches by tokens, canonical ID, or workspace
-        if let Some(pos) = find_existing_account_idx(
-            &deduped,
-            "",
-            &acc.email,
-            &acc.account_id,
-            Some(&acc.plan_type),
-            Some(&acc.tokens),
-        ) {
+        // Check if an existing account matches by tokens, canonical ID, or
+        // workspace. Two real workspaces stay two accounts even when they hold
+        // one sign-in's refresh token: ChatGPT Desktop moves one sign-in
+        // between the workspaces of an email.
+        let compatible: Vec<usize> = (0..deduped.len())
+            .filter(|&index| !workspaces_differ(&deduped[index], &acc))
+            .collect();
+        let candidates: Vec<AccountConfig> = compatible
+            .iter()
+            .map(|&index| deduped[index].clone())
+            .collect();
+        let found = if ambiguous_workspace(&acc, &candidates) {
+            None
+        } else {
+            find_existing_account_idx(
+                &candidates,
+                "",
+                &acc.email,
+                &acc.account_id,
+                Some(&acc.plan_type),
+                Some(&acc.tokens),
+            )
+        };
+        if let Some(pos) = found.map(|found| compatible[found]) {
             let existing = &mut deduped[pos];
             if acc.id != existing.id {
                 merged_ids.insert(acc.id.clone(), existing.id.clone());
@@ -141,6 +156,49 @@ pub fn deduplicate_accounts(accounts: &mut Vec<AccountConfig>) -> HashMap<String
 
     *accounts = deduped;
     merged_ids
+}
+
+fn workspace(account: &AccountConfig) -> Option<&str> {
+    [
+        account.tokens.account_id.as_deref(),
+        Some(account.account_id.as_str()),
+    ]
+    .into_iter()
+    .flatten()
+    .map(str::trim)
+    .find(|workspace| !workspace.is_empty() && *workspace != "default")
+}
+
+fn workspaces_differ(left: &AccountConfig, right: &AccountConfig) -> bool {
+    workspace(left)
+        .zip(workspace(right))
+        .is_some_and(|(left, right)| left != right)
+}
+
+/// An entry without a workspace of its own whose refresh or ID token is held
+/// by several workspaces cannot tell which one it duplicates.
+fn ambiguous_workspace(account: &AccountConfig, candidates: &[AccountConfig]) -> bool {
+    if workspace(account).is_some() {
+        return false;
+    }
+    let shared = |mine: Option<&str>, theirs: Option<&str>| {
+        mine.is_some_and(|token| !token.trim().is_empty() && theirs == Some(token))
+    };
+    let mut holders = candidates
+        .iter()
+        .filter(|candidate| {
+            shared(
+                account.tokens.refresh_token.as_deref(),
+                candidate.tokens.refresh_token.as_deref(),
+            ) || shared(
+                account.tokens.id_token.as_deref(),
+                candidate.tokens.id_token.as_deref(),
+            )
+        })
+        .filter_map(workspace);
+    holders
+        .next()
+        .is_some_and(|first| holders.any(|other| other != first))
 }
 
 /// Deduplicates all accounts in AccountsFile, preserving and remapping active_account_id.

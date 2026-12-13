@@ -30,6 +30,11 @@ pub enum DesktopBindingRefusal {
     ActiveAccountDiffers,
     /// The active account holds these tokens under another email or workspace.
     ActiveAccountIdentityDiffers,
+    /// A live token is saved under an account of the same email whose
+    /// sign-in has another `login_owner_id`.
+    LoginOwnerDiffers,
+    /// `tokens.account_id` names another workspace than the access token.
+    WorkspaceClaimsConflict,
 }
 
 impl DesktopBindingRefusal {
@@ -48,6 +53,8 @@ impl DesktopBindingRefusal {
             Self::NoActiveAccount => "no_active_account",
             Self::ActiveAccountDiffers => "active_account_differs",
             Self::ActiveAccountIdentityDiffers => "active_account_identity_differs",
+            Self::LoginOwnerDiffers => "login_owner_differs",
+            Self::WorkspaceClaimsConflict => "workspace_claims_conflict",
         }
     }
 

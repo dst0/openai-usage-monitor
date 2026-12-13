@@ -1,3 +1,4 @@
+use crate::distribution::shared_sign_in::SharedSignIn;
 use crate::models::{AccountsFile, AuthJson};
 use crate::storage::{self, update_accounts_atomically};
 
@@ -68,6 +69,28 @@ impl ActiveAuthRegistrySyncService {
             .ok_or("Active Desktop account identity is unavailable")?;
         let email = crate::oauth::consistent_jwt_email(tokens)?;
         let email = email.as_deref();
+        let sign_in = SharedSignIn::of(tokens, email).map_err(|refusal| {
+            format!(
+                "Active Desktop identity is unverified (reason={})",
+                refusal.code()
+            )
+        })?;
+        // Other workspaces of a shared sign-in may hold its refresh and ID
+        // tokens; any other account may not.
+        let siblings = match &sign_in {
+            Some(sign_in) => {
+                sign_in
+                    .binding(&accounts.accounts)
+                    .map_err(|refusal| {
+                        format!(
+                            "Active Desktop tokens match a different saved account (reason={})",
+                            refusal.code()
+                        )
+                    })?
+                    .siblings
+            }
+            None => Vec::new(),
+        };
         let mut matching = accounts.accounts.iter().enumerate().filter(|(_, account)| {
             account.account_id == provider
                 && account.tokens.account_id.as_deref() == Some(provider)
@@ -89,6 +112,7 @@ impl ActiveAuthRegistrySyncService {
             .enumerate()
             .any(|(other_index, other)| {
                 other_index != index
+                    && !siblings.contains(&other_index)
                     && (other.tokens.access_token == tokens.access_token
                         || tokens
                             .refresh_token
@@ -106,8 +130,10 @@ impl ActiveAuthRegistrySyncService {
         {
             return Err("Active Desktop tokens match a different saved account".into());
         }
+        let mut changed = sign_in
+            .as_ref()
+            .is_some_and(|sign_in| sign_in.share_sign_in(&mut accounts.accounts, &siblings));
         let account = &mut accounts.accounts[index];
-        let mut changed = false;
         if account.tokens != *tokens {
             account.tokens = tokens.clone();
             account.last_error = None;

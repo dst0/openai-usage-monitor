@@ -272,7 +272,17 @@ writer have stopped, then saves any token Desktop refreshed during shutdown.
 For accounts sharing an email, provider ID and email alone do not establish
 credential ownership. Recovery, distribution, and direct switching reject a
 nonblank access, refresh, or ID token already saved for a different account;
-unique same-account token rotation remains eligible. An offline switch saves
+unique same-account token rotation remains eligible.
+ChatGPT Desktop 26.1209 and later can switch the workspace inside one sign-in
+(its account menu). The sign-in then keeps its refresh token, ID token, and
+`login_owner_id`, while the access token and `tokens.account_id` name the
+selected workspace. The Monitor follows that selection: the saved account of
+the same email and selected workspace becomes active (it is saved first if it
+is new), the other workspaces of the sign-in keep its latest refresh token,
+and tokens of another email or another sign-in are still refused. `cxi switch`
+and distribution refuse to move between two workspaces of one sign-in, because
+only ChatGPT can exchange the sign-in for another workspace; switch the
+workspace in ChatGPT instead. An offline switch saves
 the previous account's verified token rotation before replacing shared auth.
 Before shutdown, the planned Desktop and CLI account identities must both
 match the uniquely identified live authentication; a stale marker or registry
@@ -773,7 +783,7 @@ Detection runs through a two-phase analysis pipeline before terminating or resta
 | Automatic distribution backoff | after `2` identical pre-signal failures: `5 min`, doubling to at most `30 min` | Daemon only, in memory. Holds back the same automatic plan (cause and accounts) after it failed the same way before Desktop was signalled, so a doomed switch does not repeat its thread scan every tick. Manual switches ignore it. |
 | Daemon watchdog wake | checked every `2 s`, never sooner than `30 s` after the previous tick started | Cuts the poll interval short only when a full tick can act on something new: a depleted active account while automatic switching is on and not held, after another process changed the registry or a deferred distribution wants a retry; or a task whose quota error is newer than the last tick that refreshed the active account. |
 | Daemon quota refresh floor | `30 s` per account | No account gets a second usage request from the daemon within 30 s, whatever woke the tick. |
-| Daemon tick failure log | first cause, then a count every `10 min` | The sanitized cause goes to `switcher.log` and, timestamped, to the daemon's stderr. When the live Desktop sign-in cannot be bound to exactly one saved account, the cause ends with `(reason=<code>)` naming the check that refused (for example `auth_mode_not_chatgpt` for an API-key sign-in, or `rotated_token_without_identity_proof`); it never names the account. After `2` identical failures in a row a depleted account no longer wakes ticks until the cause changes or a tick succeeds; a newly blocked task still can. |
+| Daemon tick failure log | first cause, then a count every `10 min` | The sanitized cause goes to `switcher.log` and, timestamped, to the daemon's stderr. When the live Desktop sign-in cannot be bound to exactly one saved account, the cause ends with `(reason=<code>)` naming the check that refused (for example `auth_mode_not_chatgpt` for an API-key sign-in, `rotated_token_without_identity_proof`, or `login_owner_differs` for a token saved from another sign-in of the same email); it never names the account. After `2` identical failures in a row a depleted account no longer wakes ticks until the cause changes or a tick succeeds; a newly blocked task still can. |
 | Active-account audit line | on change, plus a `1 h` heartbeat | Keeps `[AUDIT] Active sprint=... weekly=... multiplier=... credits=... account_ref=...` from filling the 512 KB log between rotations. `sprint` and `weekly` are the windows' own percentages, not multiplied capacity. |
 
 An ownerless deferred mount shows a pending banner while ChatGPT opens the task.
