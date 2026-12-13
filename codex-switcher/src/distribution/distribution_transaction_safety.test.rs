@@ -237,8 +237,8 @@ impl AppLifecycle for HookedLifecycle {
         self.inner.notify_distribution_complete();
     }
 
-    fn report_app_server_daemon_after_account_change(&self) {
-        self.inner.report_app_server_daemon_after_account_change();
+    fn report_app_server_daemon_after_switch(&self) {
+        self.inner.report_app_server_daemon_after_switch();
     }
 }
 

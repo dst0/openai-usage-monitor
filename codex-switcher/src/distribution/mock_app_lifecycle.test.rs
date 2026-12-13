@@ -435,7 +435,7 @@ impl AppLifecycle for MockAppLifecycle {
 
     fn notify_distribution_complete(&self) {}
 
-    fn report_app_server_daemon_after_account_change(&self) {
+    fn report_app_server_daemon_after_switch(&self) {
         self.app_server_daemon_reports
             .fetch_add(1, Ordering::SeqCst);
     }

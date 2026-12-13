@@ -183,10 +183,10 @@ pub(super) fn switch_to_account_with(
     }
     AccountSwitchCommitService::verify_auth_after_commit(&committed_auth)?;
     DirectSwitchJournal::verify_target_and_clear(&crate::storage::codex_home())?;
-    ManagedAppServerDaemonNotice::when_account_changed(
+    ManagedAppServerDaemonNotice::when_target_differs(
         previous_active.as_deref(),
         &target_account.id,
-        || ManagedAppServerDaemonNotice::report_after_account_change(trigger.as_category()),
+        || ManagedAppServerDaemonNotice::report_after_switch(trigger.as_category()),
     );
 
     // 5. Relaunch the desktop first, then dispatch through its own queue/UI.

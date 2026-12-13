@@ -20,7 +20,7 @@ pub(crate) struct ManagedAppServerDaemonNotice;
 impl ManagedAppServerDaemonNotice {
     /// The notice for `state` when the account changed at `switched_at_secs`,
     /// or `None` when no daemon started before the switch is running.
-    pub(crate) fn after_account_change(
+    pub(crate) fn notice_for(
         state: &ManagedAppServerDaemonState,
         switched_at_secs: u64,
     ) -> Option<String> {
@@ -46,11 +46,7 @@ impl ManagedAppServerDaemonNotice {
     }
 
     /// Runs `report` only when the switch changed the active account.
-    pub(crate) fn when_account_changed(
-        previous: Option<&str>,
-        target: &str,
-        report: impl FnOnce(),
-    ) {
+    pub(crate) fn when_target_differs(previous: Option<&str>, target: &str, report: impl FnOnce()) {
         if previous != Some(target) {
             report();
         }
@@ -61,7 +57,7 @@ impl ManagedAppServerDaemonNotice {
     /// calls it after its relaunch and recovery: a daemon started during them
     /// is named too, a harmless extra notice, while one started just before
     /// the commit is never missed.
-    pub(crate) fn report_after_account_change(category: &str) {
+    pub(crate) fn report_after_switch(category: &str) {
         let probe =
             ManagedAppServerDaemonProbe::new(&crate::storage::codex_home(), live_process_start);
         Self::report(&probe.state(), now_secs(), category);
@@ -72,7 +68,7 @@ impl ManagedAppServerDaemonNotice {
         switched_at_secs: u64,
         category: &str,
     ) {
-        if let Some(notice) = Self::after_account_change(state, switched_at_secs) {
+        if let Some(notice) = Self::notice_for(state, switched_at_secs) {
             crate::runtime_print!("⚠️ {notice}");
             crate::logger::log("WARN", category, &notice);
         }

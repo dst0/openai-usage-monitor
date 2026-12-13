@@ -105,7 +105,7 @@ fn the_system_lifecycle_reports_the_app_server_daemon_under_distribution() {
         .unwrap();
     // An unreadable record is reported without a kernel lookup.
     std::fs::create_dir_all(home.path().join("app-server-daemon/daemon.pid")).unwrap();
-    SystemAppLifecycle::default().report_app_server_daemon_after_account_change();
+    SystemAppLifecycle::default().report_app_server_daemon_after_switch();
     let log = std::fs::read_to_string(home.path().join("log/switcher.log")).unwrap();
     assert!(
         log.contains("[WARN] [DISTRIBUTION] APP_SERVER_DAEMON_UNVERIFIED"),

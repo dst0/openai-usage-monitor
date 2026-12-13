@@ -36,5 +36,5 @@ pub trait AppLifecycle: Send + Sync {
     fn notify_distribution_complete(&self);
     /// Names the Codex CLI's managed app-server daemon when it may still
     /// serve the account the distribution replaced.
-    fn report_app_server_daemon_after_account_change(&self);
+    fn report_app_server_daemon_after_switch(&self);
 }
