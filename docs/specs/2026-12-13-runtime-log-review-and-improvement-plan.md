@@ -12,7 +12,10 @@ Progress (2026-12-13):
 - Cleanup: 57 archived refs triaged and deleted
   (`docs/leanings/2026-12-13-archived-work-hid-in-non-branch-refs.md`); the
   stale 2026-09-12 checkout copy and an old `codex-mon` binary removed.
-- P5 is in progress on its own branch.
+- P5: #62 names an absent Desktop IPC router at once and marks owner-routed
+  recovery unavailable on such builds; #63 names the Codex CLI's managed
+  app-server daemon after a switch. The window-helper allowlist for 26.1209 and
+  the live switch check are blocked (see P5 below).
 
 ## Scope and sources
 
@@ -45,7 +48,7 @@ is recorded here.
 | F7 | `[AUDIT] Active sprint=2000.0% weekly=2000.0%` | every audit line of a multiplier account | all | Low: the line printed stored capacity (percent × plan multiplier) as a percent | **This change** (P2) |
 | F8 | `DEFERRED_RECOVERY_PROBE_FAILED reason=Rollout changed during manifest pruning` | 1 | before 2026-12-05 | Low: correct fail-closed retention of the checkpoint | No change |
 | F10 | `cxi status` shows a 0.2 multiplier as `0x` | every free account row | all | Low: wrong value on screen | **This change** (`plan_label`) |
-| F11 | ChatGPT 26.1209.22210 (installed 2026-12-12) listens on no `~/.codex/ipc/ipc.sock` router, and its bundles contain none of the IPC methods recovery uses (`thread-owner-discovery`, `thread-follower-start-turn`, `thread-follower-set-queued-follow-ups-state`); tasks run in a separate long-lived `app-server-daemon` | live check 2026-12-13 | external | High: owner discovery, IPC dispatch and the window restore that waits for IPC cannot work on this build | Investigation and port tracked separately (P5) |
+| F11 | ChatGPT 26.1209.22210 (installed 2026-12-12) listens on no `~/.codex/ipc/ipc.sock` router, and its bundles contain none of the IPC methods recovery uses (`thread-owner-discovery`, `thread-follower-start-turn`, `thread-follower-set-queued-follow-ups-state`); tasks run in the Desktop's bundled `codex app-server` over stdio, which no outside client can reach (the separate long-lived `app-server-daemon` is the Codex CLI's managed daemon, not Desktop's) | live check 2026-12-13 | external | High: owner discovery, IPC dispatch and the window restore that waits for IPC cannot work on this build | Investigation and port tracked separately (P5) |
 | F9 | Stale artifacts: `~/.local/bin/codex-mon.pre-session-safety-20260911`, a 2026-09-12 full-copy backup of the checkout, and one archive branch | — | — | Low (disk, confusion) | Cleanup (outside the repository) |
 
 ## Plan
@@ -119,6 +122,26 @@ Acceptance criteria for the follow-up:
    architecture is proven live, or recovery stays explicitly unavailable on
    builds without the router, and the window-helper allowlist is extended only
    together with a passing live rehearsal.
+
+Results (2026-12-13):
+
+1. Done in #62: a missing or refusing socket, once ChatGPT's main process has
+   run for 90 seconds, is `DESKTOP_IPC_ROUTER_ABSENT`. Live on 26.1209,
+   `recovery-preflight` fails in 0.84 s (the previous build waited 30 s).
+2. Blocked. `cxi switch` refused before any change with `Active Desktop tokens
+   match a different saved account`, and the daemon has logged
+   `reason=saved_identity_differs` since the reinstall: the live `auth.json`
+   belongs to a different saved account than the registry's active one. The
+   registry needs the owner's re-login or reconciliation first. Which account
+   the CLI daemon keeps after a switch is now reported by #63
+   (`APP_SERVER_DAEMON_ON_PREVIOUS_ACCOUNT`); the open-source Codex shows it
+   keeps the previous account until `codex app-server daemon restart`.
+3. Recovery stays unavailable on builds without the router (#62, documented).
+   No supported owner-discovery path exists: Desktop's app-server has no
+   outside listener, and `codex://threads/wake/<id>` covers only tasks with
+   queued follow-ups and reports nothing back. The allowlist was not extended:
+   the live rehearsal failed
+   (`docs/leanings/2026-12-13-window-rehearsal-blocked-on-macos-27-3-focus-query.md`).
 
 ### Backlog (from the learning journal; class a = code work possible now)
 

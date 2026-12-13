@@ -1,0 +1,29 @@
+# 2026-12-13 — The window-task rehearsal fails on macOS 27.3 before it reaches ChatGPT 26.1209
+
+- **Status:** Open
+- **Task/context:** Spec item P5 (d): extend the window helper's `inspectedDesktopBuilds` to ChatGPT 26.1209.22210 (38863) only together with a passing live `cxi window rehearse-task-restore --allow-focus-and-clipboard`. The owner allowed focus and clipboard use for the run. A local build of `main` plus the allowlist was installed for it and replaced by `main` afterwards.
+- **Unexpected observation or failure:** The rehearsal failed in under 3 seconds with `WINDOW_FOCUS_FAILED`. ChatGPT came to the front each time, but the helper never saw keyboard focus.
+- **Evidence:**
+  - macOS 27.3 (26C60). A read-only Accessibility probe run from the same session showed:
+    - `AXIsProcessTrusted()` is true;
+    - the system-wide `kAXFocusedApplicationAttribute` and `kAXFocusedUIElementAttribute` fail for every frontmost app tried (ChatGPT, Finder, the Claude app): `-25204` (`cannotComplete`) without a messaging timeout, and `-25212` (`noValue`) inside the helper, which sets a 1-second timeout;
+    - ChatGPT's own application element reports `AXFrontmost = true` and an `AXFocusedWindow` equal to the target window.
+  - `WindowTaskProbeSystem.hasKeyboardFocus` (`scripts/CodexWindowTaskProbe.swift`) requires the system-wide focused application to be ChatGPT, so it can never pass in this state. `WindowTaskSession.frontmostApplication` uses the same query.
+  - An experimental helper (scratch build, selected with `CODEX_WINDOW_RESTORE_HELPER`, never installed) accepted ChatGPT's own `AXFrontmost` plus `AXFocusedWindow` when the system-wide query answered `cannotComplete` or `noValue`. With it, focus passed and the run stopped at the next step, `COPY_LINK_MISSING`: no clipboard write within 1.5 s of the Cmd+Opt+L event posted to ChatGPT's PID.
+  - Static inspection of 26.1209 says Copy deeplink is now a desktop-shell RPC (`copyDeeplink`), not the old `copy-deeplink` message, and writes only when a task is selected. Whether the window showed a task could not be checked: the owner was away when screen access was requested.
+- **Approaches tried:**
+  - **Attempt:** Run the rehearsal with the installed helper (allowlist added).
+    - **Outcome:** Did not work.
+    - **Why:** `WINDOW_FOCUS_FAILED`: the system-wide focus query has no value.
+  - **Attempt:** Fall back to ChatGPT's own `AXFrontmost` and `AXFocusedWindow` when the system-wide query fails with `cannotComplete` or `noValue`.
+    - **Outcome:** Partial.
+    - **Why:** Focus passes; Copy deeplink then writes nothing (`COPY_LINK_MISSING`), cause unconfirmed.
+- **Root cause:** Leading hypothesis for the focus failure: on macOS 27.3 the system-wide focused-application attribute has no value for this process context (it fails for every app), so the helper's focus proof is unsatisfiable. The Copy deeplink failure has two candidate causes: no task selected in the window, or 26.1209's RPC-based handler not reacting to a key event posted to the process. Neither is confirmed.
+- **Resolution:** 26.1209.22210/38863 was not added to `inspectedDesktopBuilds`; the window-task commands keep failing closed with `DESKTOP_VERSION_UNVERIFIED` on this build.
+- **Verification:** The live runs and probes above; no installed helper was changed.
+- **Prevention/follow-up:**
+  - Confirm with the owner present that the ChatGPT window shows a task, then rerun the experiment.
+  - If Copy deeplink then works, ship the per-app focus fallback with a Swift fake test for each error code, and re-run the rehearsal before extending the allowlist.
+  - Check whether the system-wide query also fails when the helper runs from launchd or from Terminal, to separate a macOS 27.3 change from this session's context.
+- **Reusable learning:** Before trusting a system-wide Accessibility query as proof of focus, check that it answers at all on the current macOS. The frontmost application's own `AXFrontmost` and `AXFocusedWindow` are the per-app equivalent of what Electron's `getFocusedWindow()` reads.
+- **References:** `scripts/CodexWindowTaskProbe.swift` (`hasKeyboardFocus`), `scripts/CodexWindowTaskSession.swift` (`frontmostApplication`), `scripts/CodexWindowTaskProbeValidation.swift`, `2026-12-02-chatgpt-26-1120-window-build-gate.md`, `2026-12-13-chatgpt-26-1209-has-no-desktop-ipc-router.md`.
