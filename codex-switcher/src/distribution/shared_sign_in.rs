@@ -139,7 +139,7 @@ impl<'a> SharedSignIn<'a> {
         for &index in siblings {
             let tokens = &mut accounts[index].tokens;
             if let Some(refresh) =
-                refresh.filter(|refresh| tokens.refresh_token.as_deref() != Some(refresh))
+                refresh.filter(|refresh| tokens.refresh_token.as_deref() != Some(*refresh))
             {
                 tokens.refresh_token = Some(refresh.to_string());
                 changed = true;
