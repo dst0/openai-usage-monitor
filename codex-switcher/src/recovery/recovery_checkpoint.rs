@@ -1,6 +1,6 @@
 use super::{
-    manifest_store::validate_target_account_binding, pending_target::PendingTarget,
-    recovery_mode::RecoveryMode, thread_identity::valid_id,
+    pending_target::PendingTarget, recovery_mode::RecoveryMode,
+    target_account_binding::validate_target_account_binding, thread_identity::valid_id,
 };
 use crate::switcher;
 use std::path::Path;

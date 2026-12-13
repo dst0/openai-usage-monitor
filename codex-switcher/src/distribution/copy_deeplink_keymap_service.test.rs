@@ -84,6 +84,10 @@ fn overrides_that_leave_copy_deeplink_alone_are_accepted() {
         r#"[{"command":"openCommandMenu","key":"CmdOrCtrl+K CmdOrCtrl+P"}]"#,
         // An unknown command is dropped by ChatGPT; it binds nothing here.
         r#"[{"command":"notACommand","key":"CmdOrCtrl+Alt+Q"}]"#,
+        // ChatGPT 26.1209 writes `version: 1` only to mark a migrated
+        // previousTab/nextTab default; it changes no binding.
+        r#"[{"command":"previousTab","key":"CmdOrCtrl+Shift+[","version":1}]"#,
+        r#"[{"command":"archiveThread","key":null,"version":1},{"command":"nextTab","key":"Ctrl+Tab"}]"#,
     ] {
         let accepted = CopyDeeplinkKeymapService::verify_copy_binding(home.write(contents));
         let modified = std::fs::metadata(home.0.join(KEYMAP_FILE))
@@ -121,6 +125,17 @@ fn overrides_of_copy_deeplink_or_the_l_key_refuse_the_probe() {
         r#"[{"command":"archiveThread","key":7}]"#,
         r#"[{"command":7,"key":null}]"#,
         r#"[{"command":"archiveThread","key":null,"when":"editor"}]"#,
+        // A version ChatGPT's schema does not type as the literal 1, or a
+        // version on an entry that is refused anyway.
+        r#"[{"command":"previousTab","key":"CmdOrCtrl+Shift+[","version":2}]"#,
+        r#"[{"command":"previousTab","key":"CmdOrCtrl+Shift+[","version":"1"}]"#,
+        r#"[{"command":"previousTab","key":"CmdOrCtrl+Shift+[","version":1.0}]"#,
+        r#"[{"command":"previousTab","key":"CmdOrCtrl+Shift+[","version":null}]"#,
+        r#"[{"command":"previousTab","key":"CmdOrCtrl+Shift+[","version":-1}]"#,
+        r#"[{"command":"copyDeeplink","key":"CmdOrCtrl+Alt+L","version":1}]"#,
+        r#"[{"command":"archiveThread","key":"CmdOrCtrl+Alt+L","version":1}]"#,
+        r#"[{"command":"archiveThread","version":1}]"#,
+        r#"[{"command":"archiveThread","key":null,"version":1,"when":"editor"}]"#,
         r#"["archiveThread"]"#,
         "{}",
         "null",

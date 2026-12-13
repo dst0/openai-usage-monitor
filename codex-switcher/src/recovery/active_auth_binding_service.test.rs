@@ -53,7 +53,42 @@ fn same_email_distinct_provider_token_aliases_cannot_bind_recovery() {
         assert_eq!(tokens.account_id.as_deref(), Some("provider-a"));
         write_active_auth_json(&auth).unwrap();
         assert_eq!(ActiveAuthBindingService::current(), None, "{alias}");
+        assert_eq!(
+            ActiveAuthBindingService::current_checked(),
+            Err(super::BindingMismatch::ActiveAuthUnresolved(
+                "Active Desktop tokens match a different saved account".into()
+            )),
+            "{alias}: the refusal names the token owner, never an account"
+        );
+        let detail = ActiveAuthBindingService::current_checked()
+            .unwrap_err()
+            .to_string();
+        assert!(
+            !detail.contains("owner@example.test") && !detail.contains("provider-"),
+            "{detail}"
+        );
     }
+}
+
+#[test]
+fn an_unreadable_auth_file_is_named_as_such() {
+    let env = TestEnv::new("recovery_binding_no_auth");
+    env.populate(
+        vec![TestAccountSpec {
+            id: "provider-a",
+            email: "owner@example.test",
+            plan: "plus",
+            ..TestAccountSpec::default()
+        }
+        .build()],
+        Some("provider-a"),
+        Some("provider-a"),
+    );
+    std::fs::remove_file(crate::storage::auth_json_path()).unwrap();
+    assert_eq!(
+        ActiveAuthBindingService::current_checked(),
+        Err(super::BindingMismatch::AuthFileUnreadable)
+    );
 }
 
 #[test]
