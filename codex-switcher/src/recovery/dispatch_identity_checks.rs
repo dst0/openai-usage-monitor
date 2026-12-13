@@ -1,7 +1,7 @@
-use super::dispatch_mark_error::DispatchMarkError;
+use super::{binding_mismatch::BindingMismatch, dispatch_mark_error::DispatchMarkError};
 
 type IdentityVerifier<'a> = Box<dyn FnMut() -> Result<(), DispatchMarkError> + 'a>;
-type DeferredBindingResolver<'a> = Box<dyn FnMut() -> Option<String> + 'a>;
+type DeferredBindingResolver<'a> = Box<dyn FnMut() -> Result<String, BindingMismatch> + 'a>;
 
 /// Identity evidence that must still hold when a recovery checkpoint is
 /// consumed for an owner-routed IPC request.
@@ -17,7 +17,7 @@ pub(super) struct DispatchIdentityChecks<'a> {
 impl<'a> DispatchIdentityChecks<'a> {
     pub(super) fn new(
         verify: impl FnMut() -> Result<(), DispatchMarkError> + 'a,
-        deferred_binding: impl FnMut() -> Option<String> + 'a,
+        deferred_binding: impl FnMut() -> Result<String, BindingMismatch> + 'a,
     ) -> Self {
         Self {
             verify: Box::new(verify),
@@ -31,8 +31,8 @@ impl<'a> DispatchIdentityChecks<'a> {
     }
 
     /// The Desktop account that may consume a deferred (awaiting-owner)
-    /// checkpoint in an unattended mode, or `None` when it cannot be verified.
-    pub(super) fn deferred_binding(&mut self) -> Option<String> {
+    /// checkpoint in an unattended mode, or which part of it failed.
+    pub(super) fn deferred_binding(&mut self) -> Result<String, BindingMismatch> {
         (self.deferred_binding)()
     }
 }

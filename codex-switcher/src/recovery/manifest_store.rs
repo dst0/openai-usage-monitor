@@ -1,4 +1,5 @@
 use super::{
+    binding_mismatch::BindingMismatch,
     dispatch_identity_checks::DispatchIdentityChecks,
     dispatch_mark_error::DispatchMarkError,
     manifest_prune_service::ManifestPruneService,
@@ -96,35 +97,6 @@ pub(super) fn finalize_target(
     }
 }
 
-pub(super) fn validate_target_account_binding(
-    targets: &[PendingTarget],
-    ids: &[String],
-    current_account: Option<&str>,
-) -> Result<(), String> {
-    for id in ids {
-        if let Some(evidence) = targets
-            .iter()
-            .find(|target| target.id == *id)
-            .and_then(|target| target.auth_rotation.as_ref())
-        {
-            if evidence.confirmed_after_stop
-                && current_account != Some(evidence.target_account_id.as_str())
-            {
-                return Err("Auth-rotation recovery belongs to a different Desktop account".into());
-            }
-        }
-        if let Some(target) = targets
-            .iter()
-            .find(|target| target.id == *id && target.awaiting_owner)
-        {
-            if current_account.is_none() || target.owner_account_id.as_deref() != current_account {
-                return Err("Deferred recovery belongs to a different Desktop account".into());
-            }
-        }
-    }
-    Ok(())
-}
-
 /// Remove the retry intent durably before an owner-routed request can be sent.
 /// A crash after this point has an unknown outcome and must not redispatch.
 pub(super) fn mark_dispatch_attempt(
@@ -152,16 +124,25 @@ pub(super) fn mark_dispatch_attempt_with_writer(
         .as_ref()
         .filter(|evidence| evidence.confirmed_after_stop && mode != RecoveryMode::ExplicitTarget);
     if let Some(evidence) = guarded_auth {
-        if identity.deferred_binding().as_deref() != Some(evidence.target_account_id.as_str()) {
-            return Err(DispatchMarkError::AccountChanged);
+        let binding = identity
+            .deferred_binding()
+            .map_err(DispatchMarkError::BindingRefused)?;
+        if binding != evidence.target_account_id {
+            return Err(DispatchMarkError::BindingRefused(
+                BindingMismatch::AuthRotationAccountDiffers,
+            ));
         }
     }
     // Unattended retries retain the verified Desktop binding even when an
     // explicit request claimed the target in memory.
     if target.awaiting_owner && mode != RecoveryMode::ExplicitTarget {
-        let binding = identity.deferred_binding();
-        if binding.is_none() || target.owner_account_id != binding {
-            return Err(DispatchMarkError::AccountChanged);
+        let binding = identity
+            .deferred_binding()
+            .map_err(DispatchMarkError::BindingRefused)?;
+        if target.owner_account_id.as_deref() != Some(binding.as_str()) {
+            return Err(DispatchMarkError::BindingRefused(
+                BindingMismatch::OwnerAccountDiffers,
+            ));
         }
     }
     let original = target.clone();
@@ -207,8 +188,15 @@ pub(super) fn restore_undispatched_target(original: &PendingTarget) -> Result<()
 /// Desktop session for the exact live ChatGPT process, never the CLI auth
 /// alone. Reads the live process table and runs the installed window helper.
 pub(super) fn deferred_account_binding() -> Option<String> {
-    super::desktop_account_binding_service::DesktopAccountBindingService::verified(
-        current_account_binding().as_deref(),
+    deferred_account_binding_checked().ok()
+}
+
+/// The verified Desktop account, or which part of the binding failed.
+pub(super) fn deferred_account_binding_checked() -> Result<String, BindingMismatch> {
+    let cli_account =
+        super::active_auth_binding_service::ActiveAuthBindingService::current_checked()?;
+    super::desktop_account_binding_service::DesktopAccountBindingService::verified_checked(
+        &cli_account,
     )
 }
 
@@ -221,7 +209,10 @@ pub(super) fn mark_dispatch_attempt_for_account(
     mode: RecoveryMode,
 ) -> Result<(), DispatchMarkError> {
     let binding = binding.map(str::to_owned);
-    let mut identity = DispatchIdentityChecks::new(|| Ok(()), move || binding.clone());
+    let mut identity = DispatchIdentityChecks::new(
+        || Ok(()),
+        move || binding.clone().ok_or(BindingMismatch::ActiveAccountUnset),
+    );
     mark_dispatch_attempt(id, mode, &mut identity).map(|_| ())
 }
 

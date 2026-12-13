@@ -13,8 +13,14 @@ const UNREADABLE_KEYMAP: &str = "ChatGPT keybindings could not be read; refusing
 
 /// The command whose default shortcut the probe synthesizes.
 const COPY_DEEPLINK_COMMAND: &str = "copyDeeplink";
-/// The only fields ChatGPT reads from a keymap entry.
+/// The fields every keymap entry must have.
 const ENTRY_FIELDS: [&str; 2] = ["command", "key"];
+/// The one optional field ChatGPT's schema allows. ChatGPT 26.1209.22210
+/// types it as the literal `1` and reads it only to skip its legacy
+/// `previousTab`/`nextTab` default migration, so it never changes which keys
+/// a command uses. Any other value is refused: it is not ChatGPT's shape.
+const ENTRY_VERSION_FIELD: &str = "version";
+const ENTRY_VERSION: u64 = 1;
 
 /// Proves the probe's synthesized Cmd+Opt+L still means Copy deeplink.
 /// ChatGPT 26.924.22138 binds its `copyDeeplink` command to CmdOrCtrl+Alt+L
@@ -26,9 +32,10 @@ const ENTRY_FIELDS: [&str; 2] = ["command", "key"];
 /// entry binds the L key. This service accepts only such keymaps, refusing
 /// every entry that names Copy deeplink, puts any modifier combination on L
 /// in any chord step (or a key ChatGPT might translate to L), or does not
-/// have exactly ChatGPT's two fields and types. ChatGPT 26.1120.50957 also
-/// allows `key: null` and an optional `version` field; both are refused here
-/// (fail closed) until that shape is re-inspected.
+/// have exactly ChatGPT's two fields and types. A `key: null` entry removes
+/// that command's binding and is accepted for any command but Copy deeplink.
+/// The optional `version: 1` (ChatGPT 26.1120.50957 and later) is accepted;
+/// any other version value or field is refused.
 pub(super) struct CopyDeeplinkKeymapService;
 
 impl CopyDeeplinkKeymapService {
@@ -79,7 +86,12 @@ impl CopyDeeplinkKeymapService {
         let Some(fields) = entry.as_object() else {
             return false;
         };
-        if fields.len() != ENTRY_FIELDS.len()
+        let versioned = match fields.get(ENTRY_VERSION_FIELD) {
+            None => false,
+            Some(version) if version.as_u64() == Some(ENTRY_VERSION) => true,
+            Some(_) => return false,
+        };
+        if fields.len() != ENTRY_FIELDS.len() + usize::from(versioned)
             || !ENTRY_FIELDS.iter().all(|field| fields.contains_key(*field))
         {
             return false;

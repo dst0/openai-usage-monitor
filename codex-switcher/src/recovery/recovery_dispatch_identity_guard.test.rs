@@ -87,14 +87,21 @@ fn captured_restart_with_hidden_banner_pins_the_relaunched_desktop() {
 
 #[test]
 fn dispatch_guard_rechecks_account_and_process_after_a_wait() {
+    use crate::recovery::{
+        binding_mismatch::BindingMismatch, dispatch_mark_error::DispatchMarkError,
+    };
+    let refused = |result: Result<(), DispatchMarkError>| match result {
+        Err(DispatchMarkError::BindingRefused(mismatch)) => Some(mismatch),
+        _ => None,
+    };
     let process = WindowProcessIdentity::new(4242, "1726789012:000007").unwrap();
     let guard = RecoveryDispatchIdentityGuard {
         account_id: "account-a".into(),
         process: process.clone(),
     };
     let accounts = Cell::new(0);
-    assert!(guard
-        .verify_with(
+    assert_eq!(
+        refused(guard.verify_with(
             || {
                 accounts.set(accounts.get() + 1);
                 Some(if accounts.get() == 1 {
@@ -104,15 +111,21 @@ fn dispatch_guard_rechecks_account_and_process_after_a_wait() {
                 })
             },
             || Ok(process.clone()),
-        )
-        .is_err());
+        )),
+        Some(BindingMismatch::StartAccountChanged)
+    );
     assert_eq!(accounts.get(), 2);
-    assert!(guard
-        .verify_with(
+    assert_eq!(
+        refused(guard.verify_with(
             || Some("account-a".into()),
             || Ok(WindowProcessIdentity::new(4242, "1726789012:000008").unwrap()),
-        )
-        .is_err());
+        )),
+        Some(BindingMismatch::StartProcessChanged)
+    );
+    assert_eq!(
+        refused(guard.verify_with(|| None, || Ok(process.clone()))),
+        Some(BindingMismatch::StartAccountChanged)
+    );
     assert!(guard
         .verify_with(|| Some("account-a".into()), || Ok(process.clone()))
         .is_ok());

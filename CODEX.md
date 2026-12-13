@@ -306,7 +306,10 @@ All foreground recovery modes pin the verified active auth account and exact
 ChatGPT PID and birth identity when recovery begins. They recheck both after an
 owner wait, before and after consuming the checkpoint, immediately before
 owner-routed IPC. A pre-send mismatch restores the original checkpoint with
-readback and blocks both queued and turn-start dispatch. Finalization keeps an
+readback and blocks both queued and turn-start dispatch. The refusal names the
+binding part that failed (`binding=<code>`, for example
+`desktop_session_auth_differs` or `owner_account_differs`), never an identity.
+Finalization keeps an
 explicitly claimed deferred target's original offset and owner binding. A
 previously unbound target keeps its offset but becomes bound to the account
 that started recovery, so the changed account cannot retry it unattended. A
@@ -469,9 +472,12 @@ array of `{command, key}` entries: a command named by an entry uses exactly
 those keys, and every other command keeps its defaults. So Cmd+Opt+L still
 means Copy deeplink when no entry names `copyDeeplink` or binds L, which is
 the accepted keymap (the owner's dictation override passes). ChatGPT
-26.1120.50957 also accepts `key: null` and an optional `version` entry field;
-the strict `{command, key}` shape check refuses both, so such a file blocks the
-probe until re-inspected. An edit still
+26.1120.50957 and later also accept `key: null` and an optional `version`
+field typed as the literal `1`. A `key: null` entry only removes that
+command's binding, so it is accepted for any command but Copy deeplink.
+ChatGPT 26.1209.22210 reads `version` only to skip its legacy
+`previousTab`/`nextTab` default migration, so `version: 1` is accepted too;
+any other `version` value or extra field still blocks the probe. An edit still
 present when the command ends voids the result. A ChatGPT started with its
 own `CODEX_HOME` is not detected. The Desktop copies the link of
 `BrowserWindow.getFocusedWindow()` and otherwise falls back to its primary
