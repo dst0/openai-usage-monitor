@@ -60,6 +60,13 @@ fn same_email_distinct_provider_token_aliases_cannot_bind_recovery() {
             )),
             "{alias}: the refusal names the token owner, never an account"
         );
+        let detail = ActiveAuthBindingService::current_checked()
+            .unwrap_err()
+            .to_string();
+        assert!(
+            !detail.contains("owner@example.test") && !detail.contains("provider-"),
+            "{detail}"
+        );
     }
 }
 

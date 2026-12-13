@@ -2,6 +2,7 @@
 //! before it consumes a recovery checkpoint, across every recovery mode.
 
 use super::{
+    binding_mismatch::BindingMismatch,
     dispatch_identity_checks::DispatchIdentityChecks,
     dispatch_mark_error::DispatchMarkError,
     manifest_store::{load_manifest, mark_dispatch_attempt, write_manifest},
@@ -23,7 +24,7 @@ const MODES: [RecoveryMode; 5] = [
 #[derive(Debug, PartialEq)]
 enum Marked {
     Consumed,
-    AccountChanged,
+    AccountChanged(BindingMismatch),
 }
 
 struct Attempt {
@@ -64,7 +65,7 @@ fn mark(mode: RecoveryMode, awaiting_owner: bool, desktop_account: Option<&str>)
             assert_eq!(consumed, original);
             Marked::Consumed
         }
-        Err(DispatchMarkError::AccountChanged(_)) => Marked::AccountChanged,
+        Err(DispatchMarkError::AccountChanged(mismatch)) => Marked::AccountChanged(mismatch),
         Err(error) => panic!("unexpected marker error: {error}"),
     };
     let retained = load_manifest().unwrap() == vec![original];
@@ -89,7 +90,13 @@ fn only_unattended_modes_bind_an_awaiting_owner_checkpoint_to_its_desktop_accoun
                 assert_eq!(attempt.binding_reads, usize::from(bound), "{case}");
                 let refused = bound && desktop_account != Some("account-a");
                 if refused {
-                    assert_eq!(attempt.marked, Marked::AccountChanged, "{case}");
+                    // An unresolved binding and a different account are
+                    // told apart, so a refusal says which part failed.
+                    let expected = match desktop_account {
+                        None => BindingMismatch::ActiveAccountUnset,
+                        Some(_) => BindingMismatch::OwnerAccountDiffers,
+                    };
+                    assert_eq!(attempt.marked, Marked::AccountChanged(expected), "{case}");
                     assert!(attempt.retained, "{case}: checkpoint must survive");
                     assert_eq!(attempt.identity_checks, 0, "{case}");
                 } else {
@@ -118,7 +125,7 @@ fn a_changed_operation_identity_keeps_the_checkpoint_in_every_mode() {
         let mut identity = DispatchIdentityChecks::new(
             || {
                 Err(DispatchMarkError::AccountChanged(
-                    super::binding_mismatch::BindingMismatch::StartAccountChanged,
+                    BindingMismatch::StartAccountChanged,
                 ))
             },
             || Ok("account-a".into()),
@@ -127,7 +134,12 @@ fn a_changed_operation_identity_keeps_the_checkpoint_in_every_mode() {
         let result = mark_dispatch_attempt(ID, mode, &mut identity);
 
         assert!(
-            matches!(result, Err(DispatchMarkError::AccountChanged(_))),
+            matches!(
+                result,
+                Err(DispatchMarkError::AccountChanged(
+                    BindingMismatch::StartAccountChanged
+                ))
+            ),
             "{mode:?}: {result:?}"
         );
         assert_eq!(load_manifest().unwrap(), vec![original], "{mode:?}");

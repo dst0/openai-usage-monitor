@@ -74,3 +74,7 @@ impl fmt::Display for BindingMismatch {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "binding_mismatch.test.rs"]
+mod tests;
