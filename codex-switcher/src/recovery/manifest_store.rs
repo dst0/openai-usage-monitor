@@ -126,9 +126,9 @@ pub(super) fn mark_dispatch_attempt_with_writer(
     if let Some(evidence) = guarded_auth {
         let binding = identity
             .deferred_binding()
-            .map_err(DispatchMarkError::AccountChanged)?;
+            .map_err(DispatchMarkError::BindingRefused)?;
         if binding != evidence.target_account_id {
-            return Err(DispatchMarkError::AccountChanged(
+            return Err(DispatchMarkError::BindingRefused(
                 BindingMismatch::AuthRotationAccountDiffers,
             ));
         }
@@ -138,9 +138,9 @@ pub(super) fn mark_dispatch_attempt_with_writer(
     if target.awaiting_owner && mode != RecoveryMode::ExplicitTarget {
         let binding = identity
             .deferred_binding()
-            .map_err(DispatchMarkError::AccountChanged)?;
+            .map_err(DispatchMarkError::BindingRefused)?;
         if target.owner_account_id.as_deref() != Some(binding.as_str()) {
-            return Err(DispatchMarkError::AccountChanged(
+            return Err(DispatchMarkError::BindingRefused(
                 BindingMismatch::OwnerAccountDiffers,
             ));
         }

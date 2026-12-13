@@ -148,7 +148,7 @@ fn assert_owner_wait_rejects_account_change(with_queue: bool, change_after_marke
                     crate::storage::write_active_auth_json(&next_auth).unwrap();
                 }
                 matched.then_some(()).ok_or(
-                    super::dispatch_mark_error::DispatchMarkError::AccountChanged(
+                    super::dispatch_mark_error::DispatchMarkError::BindingRefused(
                         super::binding_mismatch::BindingMismatch::StartAccountChanged,
                     ),
                 )
@@ -278,9 +278,15 @@ fn assert_unpaused_queue_wake(gate_delay: Duration) {
 fn deferred_dispatch_refuses_a_checkpoint_bound_to_another_desktop_account() {
     for binding in [Some("account-b"), None] {
         let outcome = dispatch_deferred_target_under(binding);
+        let part = match binding {
+            Some(_) => "owner_account_differs",
+            None => "active_account_unset",
+        };
+        let expected = format!(
+            "Active Desktop account or process changed before recovery dispatch (binding={part})"
+        );
         assert!(
-            outcome.error.as_deref()
-                == Some("Active Desktop account or process changed before recovery dispatch")
+            outcome.error.as_deref() == Some(expected.as_str())
                 && outcome.account_mismatch
                 && !outcome.dispatched
                 && outcome.checkpoint_retained

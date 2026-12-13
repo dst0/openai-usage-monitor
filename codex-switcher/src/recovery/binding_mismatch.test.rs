@@ -44,7 +44,7 @@ fn every_code_is_distinct_and_plain() {
 fn a_dispatch_refusal_logs_its_binding_part_through_redaction() {
     for mismatch in every_variant() {
         let code = mismatch.code();
-        let error = DispatchMarkError::AccountChanged(mismatch).to_string();
+        let error = DispatchMarkError::BindingRefused(mismatch).to_string();
         assert!(error.contains(&format!("(binding={code}")), "{error}");
         let line = crate::recovery::recovery_log_line::RecoveryLogLine::failed(
             "01a098c2-0fae-74d2-a80c-45d89e910e79",

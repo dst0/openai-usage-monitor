@@ -24,7 +24,7 @@ const MODES: [RecoveryMode; 5] = [
 #[derive(Debug, PartialEq)]
 enum Marked {
     Consumed,
-    AccountChanged(BindingMismatch),
+    Refused(BindingMismatch),
 }
 
 struct Attempt {
@@ -35,8 +35,8 @@ struct Attempt {
 }
 
 /// Marks a checkpoint saved by `account-a` while the verified Desktop session
-/// resolves to `desktop_account`.
-fn mark(mode: RecoveryMode, awaiting_owner: bool, desktop_account: Option<&str>) -> Attempt {
+/// resolves to `desktop`.
+fn mark(mode: RecoveryMode, awaiting_owner: bool, desktop: Option<&str>) -> Attempt {
     let _home = TestCodexHome::new("dispatch-marker-binding");
     let original = PendingTarget {
         id: ID.into(),
@@ -55,7 +55,7 @@ fn mark(mode: RecoveryMode, awaiting_owner: bool, desktop_account: Option<&str>)
         },
         || {
             binding_reads.set(binding_reads.get() + 1);
-            desktop_account
+            desktop
                 .map(str::to_owned)
                 .ok_or(super::binding_mismatch::BindingMismatch::ActiveAccountUnset)
         },
@@ -65,7 +65,7 @@ fn mark(mode: RecoveryMode, awaiting_owner: bool, desktop_account: Option<&str>)
             assert_eq!(consumed, original);
             Marked::Consumed
         }
-        Err(DispatchMarkError::AccountChanged(mismatch)) => Marked::AccountChanged(mismatch),
+        Err(DispatchMarkError::BindingRefused(mismatch)) => Marked::Refused(mismatch),
         Err(error) => panic!("unexpected marker error: {error}"),
     };
     let retained = load_manifest().unwrap() == vec![original];
@@ -83,20 +83,19 @@ fn only_unattended_modes_bind_an_awaiting_owner_checkpoint_to_its_desktop_accoun
     for mode in MODES {
         for awaiting_owner in [false, true] {
             let bound = awaiting_owner && mode != RecoveryMode::ExplicitTarget;
-            for desktop_account in [Some("account-a"), Some("account-b"), None] {
-                let attempt = mark(mode, awaiting_owner, desktop_account);
-                let case =
-                    format!("{mode:?} awaiting_owner={awaiting_owner} desktop={desktop_account:?}");
+            for desktop in [Some("account-a"), Some("account-b"), None] {
+                let attempt = mark(mode, awaiting_owner, desktop);
+                let case = format!("{mode:?} awaiting_owner={awaiting_owner} desktop={desktop:?}");
                 assert_eq!(attempt.binding_reads, usize::from(bound), "{case}");
-                let refused = bound && desktop_account != Some("account-a");
+                let refused = bound && desktop != Some("account-a");
                 if refused {
                     // An unresolved binding and a different account are
                     // told apart, so a refusal says which part failed.
-                    let expected = match desktop_account {
+                    let expected = match desktop {
                         None => BindingMismatch::ActiveAccountUnset,
                         Some(_) => BindingMismatch::OwnerAccountDiffers,
                     };
-                    assert_eq!(attempt.marked, Marked::AccountChanged(expected), "{case}");
+                    assert_eq!(attempt.marked, Marked::Refused(expected), "{case}");
                     assert!(attempt.retained, "{case}: checkpoint must survive");
                     assert_eq!(attempt.identity_checks, 0, "{case}");
                 } else {
@@ -124,7 +123,7 @@ fn a_changed_operation_identity_keeps_the_checkpoint_in_every_mode() {
         write_manifest(std::slice::from_ref(&original)).unwrap();
         let mut identity = DispatchIdentityChecks::new(
             || {
-                Err(DispatchMarkError::AccountChanged(
+                Err(DispatchMarkError::BindingRefused(
                     BindingMismatch::StartAccountChanged,
                 ))
             },
@@ -136,7 +135,7 @@ fn a_changed_operation_identity_keeps_the_checkpoint_in_every_mode() {
         assert!(
             matches!(
                 result,
-                Err(DispatchMarkError::AccountChanged(
+                Err(DispatchMarkError::BindingRefused(
                     BindingMismatch::StartAccountChanged
                 ))
             ),

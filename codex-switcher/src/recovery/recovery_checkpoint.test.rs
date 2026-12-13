@@ -84,7 +84,7 @@ fn stale_deferred_binding_no_longer_blocks_the_explicit_dispatch_marker() {
     for binding in [None, Some(SECOND)] {
         assert!(matches!(
             mark_dispatch_attempt_for_account(STALE, binding, RecoveryMode::DeferredCaptured),
-            Err(DispatchMarkError::AccountChanged(_))
+            Err(DispatchMarkError::BindingRefused(_))
         ));
     }
 
@@ -123,9 +123,15 @@ fn automatic_modes_still_honor_the_deferred_account_binding() {
         for binding in [Some(SECOND), None] {
             let mut manifest = vec![deferred(STALE, OWNER)];
             let error = checkpoint(&mut manifest, &[STALE], mode, binding).unwrap_err();
+            let part = match binding {
+                Some(_) => "owner_account_differs",
+                None => "desktop_account_unverified",
+            };
             assert_eq!(
                 error,
-                "Deferred recovery belongs to a different Desktop account"
+                format!(
+                    "Deferred recovery belongs to a different Desktop account (binding={part})"
+                )
             );
             assert_original_deferred(&manifest[0]);
         }

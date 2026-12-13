@@ -88,9 +88,9 @@ impl RecoveryDispatchIdentityGuard {
     ) -> Result<(), super::dispatch_mark_error::DispatchMarkError> {
         use super::{binding_mismatch::BindingMismatch, dispatch_mark_error::DispatchMarkError};
         let account_changed =
-            DispatchMarkError::AccountChanged(BindingMismatch::StartAccountChanged);
+            DispatchMarkError::BindingRefused(BindingMismatch::StartAccountChanged);
         let process_changed =
-            DispatchMarkError::AccountChanged(BindingMismatch::StartProcessChanged);
+            DispatchMarkError::BindingRefused(BindingMismatch::StartProcessChanged);
         if account().as_deref() != Some(self.account_id.as_str()) {
             return Err(account_changed);
         }

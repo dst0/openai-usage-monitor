@@ -91,7 +91,7 @@ fn dispatch_guard_rechecks_account_and_process_after_a_wait() {
         binding_mismatch::BindingMismatch, dispatch_mark_error::DispatchMarkError,
     };
     let refused = |result: Result<(), DispatchMarkError>| match result {
-        Err(DispatchMarkError::AccountChanged(mismatch)) => Some(mismatch),
+        Err(DispatchMarkError::BindingRefused(mismatch)) => Some(mismatch),
         _ => None,
     };
     let process = WindowProcessIdentity::new(4242, "1726789012:000007").unwrap();
