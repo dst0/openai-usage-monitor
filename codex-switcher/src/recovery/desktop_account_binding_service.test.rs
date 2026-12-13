@@ -129,3 +129,135 @@ fn deferred_binding_checks_live_process_and_saved_session_at_both_reads() {
     )
     .is_none());
 }
+
+#[test]
+fn each_failed_session_check_names_its_part() {
+    use super::{verified_reason_with, BindingMismatch};
+    let birth = format!(
+        "{}:000000",
+        (Utc::now() - Duration::seconds(60)).timestamp()
+    );
+    let process = WindowProcessIdentity::new(9999, birth).unwrap();
+    let other = WindowProcessIdentity::new(9999, "1:000000").unwrap();
+    let bound = || DesktopAppSession::bound("desktop-account", "cli-account", process.clone());
+    let check = |pids: Vec<Vec<u32>>,
+                 inspected: Vec<Option<WindowProcessIdentity>>,
+                 session: Option<DesktopAppSession>,
+                 known: bool,
+                 cli: Option<&str>| {
+        let pid_reads = std::cell::RefCell::new(pids.into_iter());
+        let inspections = std::cell::RefCell::new(inspected.into_iter());
+        verified_reason_with(
+            cli,
+            || pid_reads.borrow_mut().next().unwrap_or_default(),
+            |_| inspections.borrow_mut().next().flatten(),
+            || session,
+            |_| known,
+        )
+    };
+    let ok = Some(process.clone());
+    assert_eq!(
+        check(
+            vec![vec![9999], vec![9999]],
+            vec![ok.clone(), ok.clone()],
+            Some(bound()),
+            true,
+            Some("cli-account")
+        ),
+        Ok("desktop-account".into())
+    );
+    for (expected, result) in [
+        (
+            BindingMismatch::DesktopProcessNotSingle,
+            check(
+                vec![vec![9999, 9998]],
+                vec![],
+                Some(bound()),
+                true,
+                Some("cli-account"),
+            ),
+        ),
+        (
+            BindingMismatch::DesktopProcessUnreadable,
+            check(
+                vec![vec![9999]],
+                vec![None],
+                Some(bound()),
+                true,
+                Some("cli-account"),
+            ),
+        ),
+        (
+            BindingMismatch::DesktopSessionMissing,
+            check(
+                vec![vec![9999]],
+                vec![ok.clone()],
+                None,
+                true,
+                Some("cli-account"),
+            ),
+        ),
+        (
+            BindingMismatch::DesktopSessionUnknownAccount,
+            check(
+                vec![vec![9999]],
+                vec![ok.clone()],
+                Some(bound()),
+                false,
+                Some("cli-account"),
+            ),
+        ),
+        (
+            BindingMismatch::DesktopSessionAuthDiffers,
+            check(
+                vec![vec![9999]],
+                vec![ok.clone()],
+                Some(bound()),
+                true,
+                Some("other-cli"),
+            ),
+        ),
+        (
+            BindingMismatch::DesktopSessionAuthDiffers,
+            check(
+                vec![vec![9999]],
+                vec![ok.clone()],
+                Some(bound()),
+                true,
+                None,
+            ),
+        ),
+        (
+            BindingMismatch::DesktopSessionProcessDiffers,
+            check(
+                vec![vec![9999]],
+                vec![Some(other.clone())],
+                Some(bound()),
+                true,
+                Some("cli-account"),
+            ),
+        ),
+        (
+            BindingMismatch::DesktopProcessChanged,
+            check(
+                vec![vec![9999]],
+                vec![ok.clone(), Some(other.clone())],
+                Some(bound()),
+                true,
+                Some("cli-account"),
+            ),
+        ),
+        (
+            BindingMismatch::DesktopProcessChanged,
+            check(
+                vec![vec![9999], vec![9998]],
+                vec![ok.clone(), ok.clone()],
+                Some(bound()),
+                true,
+                Some("cli-account"),
+            ),
+        ),
+    ] {
+        assert_eq!(result, Err(expected));
+    }
+}

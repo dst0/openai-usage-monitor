@@ -149,8 +149,8 @@ Results (2026-12-13):
 | --- | --- | --- | --- |
 | B1 | Throttle the `codex` wrapper's automatic preflight with persistent state that follows the uninstall and staging rules | M | launchd-window-guard learning, 2026-12-02 tick-failure learning |
 | B2 | Give every remaining pre-signal distribution failure a named phase so the backoff keys correctly | S–M | launchd-window-guard learning |
-| B3 | Log which deferred-binding component mismatched, without identities | S | stale-deferred-binding learning |
-| B4 | Test the Copy deeplink keymap `version` refusal | S | 2026-12-02 build-gate learning |
+| B3 | Log which deferred-binding component mismatched, without identities (done: `BindingMismatch` codes in dispatch and run-start refusals) | S | stale-deferred-binding learning |
+| B4 | Test the Copy deeplink keymap `version` refusal (done: `version: 1` accepted, other values refused, `2026-12-13-keymap-version-field-and-null-key-docs.md`) | S | 2026-12-02 build-gate learning |
 | B5 | Close the CI cargo-scan known misses (aliases, `bash -c`, runtime-built commands) | M | cargo-scan learning |
 
 Everything else Partial waits on live or installed-app evidence (cold-task

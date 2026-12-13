@@ -3,8 +3,7 @@ use super::{
     manifest_store::{
         current_account_binding, finalize_target, load_manifest, load_ownerless_pending,
         load_pending, mark_dispatch_attempt_for_account, mark_dispatch_attempt_with_writer,
-        prune_ineligible_targets, prune_ineligible_targets_with, validate_target_account_binding,
-        write_manifest,
+        prune_ineligible_targets, prune_ineligible_targets_with, write_manifest,
     },
     pending_target::PendingTarget,
     recovery_mode::RecoveryMode,
@@ -13,6 +12,7 @@ use super::{
         post_checkpoint_status_fresh_after_scan, save_pending, scanned_bytes_for,
     },
     stored_manifest::StoredManifest,
+    target_account_binding::validate_target_account_binding,
     test_thread_index::indexed_before_the_pass,
 };
 use crate::distribution::test_account_spec::TestAccountSpec;

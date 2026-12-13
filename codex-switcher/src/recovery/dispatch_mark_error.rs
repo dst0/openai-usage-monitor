@@ -1,14 +1,19 @@
+use super::binding_mismatch::BindingMismatch;
+
 #[derive(Debug)]
 pub(super) enum DispatchMarkError {
-    AccountChanged,
+    /// The Desktop account binding failed; the mismatch names which part.
+    AccountChanged(BindingMismatch),
     Other(String),
 }
 
 impl std::fmt::Display for DispatchMarkError {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Self::AccountChanged => formatter
-                .write_str("Active Desktop account or process changed before recovery dispatch"),
+            Self::AccountChanged(mismatch) => write!(
+                formatter,
+                "Active Desktop account or process changed before recovery dispatch (binding={mismatch})"
+            ),
             Self::Other(error) => formatter.write_str(error),
         }
     }

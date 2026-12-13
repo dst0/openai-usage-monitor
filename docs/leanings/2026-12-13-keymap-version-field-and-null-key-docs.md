@@ -1,0 +1,28 @@
+# 2026-12-13 — The keymap check refused ChatGPT's `version` field, and the docs misstated `key: null`
+
+- **Status:** Resolved
+- **Task/context:** Backlog item B4 of `docs/specs/2026-12-13-runtime-log-review-and-improvement-plan.md`: decide, with evidence, whether the Copy deeplink keymap check (`CopyDeeplinkKeymapService`) may accept the optional `version` field of ChatGPT's `keybindings.json` entries, and test it.
+- **Unexpected observation or failure:**
+  - The check refused any entry with a third field. ChatGPT writes `version: 1` when it migrates the `previousTab`/`nextTab` defaults, so such a file would have refused the window probe, rehearsal and restore for a harmless reason.
+  - CODEX.md and the service's doc comment said `key: null` was refused too. The code and an existing test have always accepted it for any command but Copy deeplink.
+- **Evidence:**
+  - Static inspection of ChatGPT 26.1209.22210 (`openai-usage-monitor-chatgpt-26-1209-inspection.md` in the owner's session notes) gives the entry schema `{command: string, key: string | null, version?: 1}`.
+  - `version` is read only to skip the legacy `previousTab`/`nextTab` rewrite. No default other than Copy deeplink uses Cmd+Opt+L on macOS.
+  - `overrides_that_leave_copy_deeplink_alone_are_accepted` already included `{"command":"archiveThread","key":null}`.
+  - The owner's live keymap has two `{command, key}` entries, so nothing failed yet.
+- **Approaches tried:**
+  - **Attempt:** Keep refusing `version` (fail closed).
+    - **Outcome:** Rejected.
+    - **Why:** The field cannot change which keys any command uses, so refusing it would only break the window features once ChatGPT migrates a tab shortcut.
+  - **Attempt:** Accept `version` with exactly the value `1` as an optional third field, and refuse every other value (`2`, `"1"`, `1.0`, `null`, `-1`) and every other field.
+    - **Outcome:** Worked.
+    - **Why:** It matches ChatGPT's literal type exactly, while the L-key and Copy deeplink rules still apply to versioned entries.
+- **Root cause:** The keymap shape was pinned when the field did not exist (26.924), and the docs described the intended refusal of `key: null` instead of the code's behavior.
+- **Resolution:** `entry_leaves_copy_shortcut` accepts an optional `version: 1`. The doc comment, CODEX.md, README and AGENTS.md now describe `key: null` and `version: 1` as the code treats them.
+- **Verification:** `copy_deeplink_keymap_service.test.rs`:
+  - accepted: versioned `previousTab` and `null`-key entries;
+  - refused: the five wrong version values, a versioned Copy deeplink entry, a versioned L-key entry, a version without `key`, and a version with an extra field.
+  - Run in CI only, because the owner's Mac no longer runs Rust builds.
+- **Prevention/follow-up:** Re-read the entry schema whenever a ChatGPT build is added to the window helper's allowlist.
+- **Reusable learning:** When a fail-closed shape check meets a new optional field, read what the producer uses the field for. Refuse it only if it can change the property being proven.
+- **References:** `codex-switcher/src/distribution/copy_deeplink_keymap_service.rs`, `2026-12-02-chatgpt-26-1120-window-build-gate.md`.

@@ -84,7 +84,7 @@ fn stale_deferred_binding_no_longer_blocks_the_explicit_dispatch_marker() {
     for binding in [None, Some(SECOND)] {
         assert!(matches!(
             mark_dispatch_attempt_for_account(STALE, binding, RecoveryMode::DeferredCaptured),
-            Err(DispatchMarkError::AccountChanged)
+            Err(DispatchMarkError::AccountChanged(_))
         ));
     }
 

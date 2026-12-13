@@ -5,6 +5,7 @@ mod auth_rotation_checkpoint_service;
 mod auth_rotation_queue_snapshot;
 mod auth_rotation_recovery_evidence;
 mod automation_guard;
+mod binding_mismatch;
 mod checkpoint_confirmation;
 mod checkpoint_scan_cache;
 mod checkpoint_scan_registry;
@@ -51,6 +52,7 @@ mod recovery_target;
 mod restart_checkpoint_service;
 mod running_desktop_banner;
 mod stored_manifest;
+mod target_account_binding;
 mod target_dispatch;
 mod target_failure_policy;
 #[cfg(test)]

@@ -17,7 +17,7 @@ impl RecoveryDispatchCheckpointService {
         let original = match mark_dispatch_attempt(&target.id, mode, identity) {
             Ok(original) => original,
             Err(error) => {
-                if matches!(error, DispatchMarkError::AccountChanged) {
+                if matches!(error, DispatchMarkError::AccountChanged(_)) {
                     target.account_mismatch = true;
                 }
                 return Err(error.to_string());
@@ -28,7 +28,7 @@ impl RecoveryDispatchCheckpointService {
         // any IPC bytes can leave this process. This is still a pre-send
         // failure, so the exact original checkpoint can be restored.
         if let Err(error) = identity.verify() {
-            if matches!(error, DispatchMarkError::AccountChanged) {
+            if matches!(error, DispatchMarkError::AccountChanged(_)) {
                 target.account_mismatch = true;
             }
             return match restore_undispatched_target(&original) {

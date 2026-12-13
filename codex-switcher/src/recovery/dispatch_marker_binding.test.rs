@@ -54,7 +54,9 @@ fn mark(mode: RecoveryMode, awaiting_owner: bool, desktop_account: Option<&str>)
         },
         || {
             binding_reads.set(binding_reads.get() + 1);
-            desktop_account.map(str::to_owned)
+            desktop_account
+                .map(str::to_owned)
+                .ok_or(super::binding_mismatch::BindingMismatch::ActiveAccountUnset)
         },
     );
     let marked = match mark_dispatch_attempt(ID, mode, &mut identity) {
@@ -62,7 +64,7 @@ fn mark(mode: RecoveryMode, awaiting_owner: bool, desktop_account: Option<&str>)
             assert_eq!(consumed, original);
             Marked::Consumed
         }
-        Err(DispatchMarkError::AccountChanged) => Marked::AccountChanged,
+        Err(DispatchMarkError::AccountChanged(_)) => Marked::AccountChanged,
         Err(error) => panic!("unexpected marker error: {error}"),
     };
     let retained = load_manifest().unwrap() == vec![original];
@@ -114,14 +116,18 @@ fn a_changed_operation_identity_keeps_the_checkpoint_in_every_mode() {
         };
         write_manifest(std::slice::from_ref(&original)).unwrap();
         let mut identity = DispatchIdentityChecks::new(
-            || Err(DispatchMarkError::AccountChanged),
-            || Some("account-a".into()),
+            || {
+                Err(DispatchMarkError::AccountChanged(
+                    super::binding_mismatch::BindingMismatch::StartAccountChanged,
+                ))
+            },
+            || Ok("account-a".into()),
         );
 
         let result = mark_dispatch_attempt(ID, mode, &mut identity);
 
         assert!(
-            matches!(result, Err(DispatchMarkError::AccountChanged)),
+            matches!(result, Err(DispatchMarkError::AccountChanged(_))),
             "{mode:?}: {result:?}"
         );
         assert_eq!(load_manifest().unwrap(), vec![original], "{mode:?}");

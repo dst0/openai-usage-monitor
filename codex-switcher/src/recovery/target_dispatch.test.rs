@@ -147,9 +147,11 @@ fn assert_owner_wait_rejects_account_change(with_queue: bool, change_after_marke
                     identity_checks.set(1);
                     crate::storage::write_active_auth_json(&next_auth).unwrap();
                 }
-                matched
-                    .then_some(())
-                    .ok_or(super::dispatch_mark_error::DispatchMarkError::AccountChanged)
+                matched.then_some(()).ok_or(
+                    super::dispatch_mark_error::DispatchMarkError::AccountChanged(
+                        super::binding_mismatch::BindingMismatch::StartAccountChanged,
+                    ),
+                )
             },
             // The explicit request claimed this deferred target, so its
             // Desktop binding is irrelevant and must not be resolved: in
@@ -364,7 +366,9 @@ fn dispatch_deferred_target_under(binding: Option<&str>) -> DeferredDispatchOutc
             },
             || {
                 binding_reads.set(binding_reads.get() + 1);
-                binding.map(str::to_owned)
+                binding
+                    .map(str::to_owned)
+                    .ok_or(super::binding_mismatch::BindingMismatch::ActiveAccountUnset)
             },
         ),
     );
@@ -385,7 +389,7 @@ fn dispatch_deferred_target_under(binding: Option<&str>) -> DeferredDispatchOutc
     }
 }
 
-fn unconsulted_deferred_binding() -> Option<String> {
+fn unconsulted_deferred_binding() -> Result<String, super::binding_mismatch::BindingMismatch> {
     panic!("this dispatch must not resolve a deferred Desktop account binding")
 }
 

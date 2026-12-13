@@ -1,12 +1,12 @@
 use super::auth_rotation_checkpoint_service::AuthRotationCheckpointService;
 use super::{
     manifest_store::{
-        finalize_target, load_manifest, mark_dispatch_attempt_for_account,
-        validate_target_account_binding, write_manifest,
+        finalize_target, load_manifest, mark_dispatch_attempt_for_account, write_manifest,
     },
     recovery_checkpoint::checkpoint_targets_with,
     recovery_mode::RecoveryMode,
     restart_checkpoint_service::save_pending,
+    target_account_binding::validate_target_account_binding,
     target_dispatch::{
         should_dispatch_with_auth_rotation, should_resume_queued_with_auth_rotation,
     },
