@@ -1,6 +1,6 @@
 # 2026-12-21 — In-process log rotation cannot fit the daemon's memory budget
 
-- **Status:** Partial
+- **Status:** Resolved
 - **Task/context:** Spec item P7, follow-up to `2026-12-21-daemon-footprint-was-its-largest-burst.md` after #71 was installed.
 - **Unexpected observation or failure:** After #71 streamed rotation through a 128 KiB window at 128 KiB logs, an offline daemon that rotated a 140 KiB log still peaked at 5,728 KB. The live daemon reached 9,680 KB at its first start after the install, while it rotated the old 490 KB and 464 KB logs.
 - **Evidence:**
@@ -15,11 +15,12 @@
     - **Outcome:** Did not use
     - **Why:** At the daemon's live base of about 4.2 MB, even Q4's +1.0 MB crosses 5,000,000 bytes.
   - **Attempt:** The daemon only compares sizes and starts `codex-mon monitor-logs --rotate` as a child, compressing at Q5.
-    - **Outcome:** Partial
-    - **Why:** Compression leaves the daemon's footprint, and the child (about 2 MB base + 1.8 MB) stays under the budget. Q5 costs 0.04 % in size on real logs. The installed measurement is recorded in the spec.
+    - **Outcome:** Worked
+    - **Why:** Compression leaves the daemon's footprint, and the child (about 2 MB base + 1.8 MB) stays under the budget. Q5 costs 0.04 % in size on real logs.
 - **Root cause:** A long-lived process's footprint keeps its largest burst, and the compressor's hasher is a fixed burst larger than the budget's headroom.
 - **Resolution:** `DaemonLogRotationService` and `monitor-logs --rotate`; `BROTLI_QUALITY` 6 → 5.
 - **Verification:** `daemon_log_rotation_service.test.rs` covers size threshold, missing logs, one child per due pass, and a failed or unstartable child. The offline and live footprints and the child's peak are measured after the reinstall.
+- **Installed result (2026-12-22, `main` 96fb50d):** an offline daemon that rotated a 140 KiB or 545 KiB log peaked at 2,592 KB (before: 5,728 and 6,000 KB). The rotation child peaked at 4,176 to 4,464 KB for logs of 140 KiB to 1.6 MiB. The live daemon's `phys_footprint_peak` over about 4 minutes was 4,080 KB (before: 9,680 KB). The full table is in the spec's P7 section.
 - **Prevention/follow-up:** Keep compression, TLS-heavy, or other fixed-cost work that is not needed on every tick out of the daemon process.
 - **Reusable learning:** When a long-lived process has a memory budget, check the fixed cost of a library's working state (hash tables, windows) against the headroom, not only how it scales with input. Run a fixed-cost job in a short-lived child.
 - **References:** `codex-switcher/src/distribution/daemon_log_rotation_service.rs`, `codex-switcher/src/logger.rs`, `2026-12-21-daemon-footprint-was-its-largest-burst.md`.

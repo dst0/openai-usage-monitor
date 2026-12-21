@@ -301,6 +301,23 @@ start after the install, when it rotated the old 490 KB and 464 KB logs.
    hasher). The daemon's footprint and the child's peak both stay under
    5,000,000 bytes.
 
+Result after #72 (installed 2026-12-22 from `main` 96fb50d, same methods;
+done):
+
+| Measurement | Before #71 | After #71 | After #72 |
+| --- | --- | --- | --- |
+| Offline daemon, idle | 2,672 KB | 2,688 KB | 2,656 KB |
+| Offline daemon, 30 tails of 128 KiB | 3,456 KB | 3,200 KB | 3,120 KB |
+| Offline daemon, tails escalated to 512 KiB | 4,896 KB | 3,808 KB | 3,856 KB |
+| Offline daemon rotating a 545 KiB log | 7,120 KB | 6,000 KB | 2,592 KB |
+| Offline daemon rotating a 140 KiB log | — | 5,728 KB | 2,592 KB |
+| Rotation child (`/usr/bin/time -l`), 140 KiB / 545 KiB / 1.6 MiB log | — | — | 4,176 / 4,352 / 4,464 KB |
+| Live daemon over about 4 minutes, current | 4,800–5,088 KB | 4,160–9,616 KB | 3,008–4,032 KB |
+| Live daemon `phys_footprint_peak` | 5,552 KB | 9,680 KB | 4,080 KB |
+
+Every value after #72 is under 5,000,000 bytes (4,882 KiB). The 1.6 MiB
+archive decompresses to the original byte count.
+
 ### Backlog (from the learning journal; class a = code work possible now)
 
 | Priority | Item | Size | Source |
