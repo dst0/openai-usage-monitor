@@ -50,7 +50,7 @@ mod restart_window_task_service;
 mod restart_worker_args_service;
 #[path = "switcher/restart_worker_dispatch_service.rs"]
 mod restart_worker_dispatch_service;
-#[path = "switcher/thread_rollout_inspector.rs"]
+#[path = "switcher/rollout_tail.rs"]
 mod rollout_tail;
 #[path = "switcher/shutdown_window_snapshot.rs"]
 mod shutdown_window_snapshot;
@@ -64,6 +64,7 @@ mod switch_trigger;
 mod thread_detection_service;
 #[path = "switcher/thread_identity.rs"]
 mod thread_identity;
+#[path = "switcher/thread_rollout_inspector.rs"]
 mod thread_rollout_inspector;
 #[path = "switcher/thread_rollout_state.rs"]
 mod thread_rollout_state;

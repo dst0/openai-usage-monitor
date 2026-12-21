@@ -12,6 +12,7 @@ mod log_command_service;
 pub mod logger;
 mod logger_archive_info;
 mod logger_archive_result;
+mod logger_archive_writer;
 mod models;
 mod oauth;
 mod quota;

@@ -158,16 +158,13 @@ fn rotation_streams_the_log_through_a_compressor_sized_for_it() {
     let temp_dir = temporary_dir("rotate-peak");
     let log_file = temp_dir.join("switcher.log");
     let line = "2026-12-21T00:00:00.000000+00:00 [INFO] [AUDIT] Active sprint=50.0% weekly=80.0% multiplier=1 credits=1 account_ref=acct_0123456789abcdef\n";
-    let content = line.repeat(DEFAULT_MAX_LOG_SIZE as usize / line.len() + 1);
+    // A fixed 512 KiB log, the old rotation size, so the bound does not move
+    // with `DEFAULT_MAX_LOG_SIZE`.
+    let content = line.repeat(512 * 1024 / line.len() + 1);
     fs::write(&log_file, &content).unwrap();
 
     let (result, peak) = crate::test_heap_peak::peak_heap_bytes(|| {
-        rotate_file_if_needed(
-            &log_file,
-            "switcher",
-            DEFAULT_MAX_LOG_SIZE,
-            DEFAULT_MAX_ARCHIVES,
-        )
+        rotate_file_if_needed(&log_file, "switcher", 1, DEFAULT_MAX_ARCHIVES)
     });
 
     let archive = result.unwrap().unwrap();

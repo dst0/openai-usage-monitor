@@ -75,3 +75,7 @@ pub fn peak_heap_bytes<R>(operation: impl FnOnce() -> R) -> (R, usize) {
     let peak = PEAK.with(Cell::get);
     (result, peak.saturating_sub(start))
 }
+
+#[cfg(test)]
+#[path = "test_heap_peak.test.rs"]
+mod tests;

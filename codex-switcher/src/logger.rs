@@ -2,6 +2,7 @@ use crate::distribution::monitor_log_lifecycle_lock::MonitorLogLifecycleLock;
 use crate::distribution::{LogRedactionService, MonitorLogIoService};
 use crate::logger_archive_info::ArchiveInfo;
 use crate::logger_archive_result::ArchiveResult;
+use crate::logger_archive_writer::ArchiveWriter;
 use chrono::Utc;
 use fs2::FileExt;
 use std::fs::File;
@@ -16,8 +17,8 @@ pub const DEFAULT_MAX_LOG_SIZE: u64 = 128 * 1024;
 pub const DEFAULT_MAX_ARCHIVES: usize = 80;
 pub const BROTLI_QUALITY: u32 = 6;
 /// A 128 KiB window spans a whole rotated log. It compresses Monitor logs at
-/// least as well as the former 4 MiB window and allocates a 256 KiB ring
-/// buffer instead of an 8 MiB one. A window of 64 KiB or less is not an
+/// least as well as the former 4 MiB window and caps the ring buffer at
+/// 256 KiB instead of 8 MiB. A window of 64 KiB or less is not an
 /// option: this Brotli crate then falls back to a hasher of 32 MiB.
 pub const BROTLI_LGWIN: u32 = 17;
 
@@ -130,17 +131,16 @@ pub fn rotate_file_if_needed(
         .join(&archive_file_name);
 
     // Streamed: the log is never held in memory, whole or compressed.
-    let archive_file = MonitorLogIoService::create_archive_file(&archive_dir, &archive_file_name)?;
-    let (archive_file, original_bytes) = compress_brotli_q6_stream(&mut file, archive_file)?;
-    if original_bytes == 0 {
-        drop(archive_file);
-        let _ = MonitorLogIoService::remove_child(&archive_dir, &archive_file_name, false);
+    let Some((original_bytes, compressed_len)) = ArchiveWriter::write_or_remove(
+        &archive_dir,
+        &archive_file_name,
+        &mut file,
+        compress_brotli_q6_stream,
+    )?
+    else {
         let _ = file.unlock();
         return Ok(None);
-    }
-    archive_file.sync_all()?;
-    let compressed_len = archive_file.metadata()?.len();
-    drop(archive_file);
+    };
 
     // Truncate original file to 0 bytes while preserving active handles (e.g. launchd stdio)
     file.set_len(0)?;

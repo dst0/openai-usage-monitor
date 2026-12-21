@@ -61,3 +61,7 @@ fn read_complete_records(path: &Path, max_bytes: u64) -> Option<String> {
     }
     String::from_utf8(buf).ok()
 }
+
+#[cfg(test)]
+#[path = "rollout_tail.test.rs"]
+mod tests;
