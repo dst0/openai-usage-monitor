@@ -1,0 +1,25 @@
+# 2026-12-21 — In-process log rotation cannot fit the daemon's memory budget
+
+- **Status:** Partial
+- **Task/context:** Spec item P7, follow-up to `2026-12-21-daemon-footprint-was-its-largest-burst.md` after #71 was installed.
+- **Unexpected observation or failure:** After #71 streamed rotation through a 128 KiB window at 128 KiB logs, an offline daemon that rotated a 140 KiB log still peaked at 5,728 KB. The live daemon reached 9,680 KB at its first start after the install, while it rotated the old 490 KB and 464 KB logs.
+- **Evidence:**
+  - Offline runs of the installed binary on a synthetic home, with no network: idle 2,688 KB; rotating a 140 KiB log 5,728 KB; rotating a 600 KiB log 6,000 KB.
+  - The C `brotli` tool on a real 140 KiB Monitor log with a 17-bit window: Q4 9,945 B and +1.0 MB peak; Q5 9,595 B and +1.8 MB; Q6 9,591 B and +3.1 MB, each over an empty-input run.
+  - Ordinary CLI commands peak at about 2 MB (`/usr/bin/time -l`).
+- **Approaches tried:**
+  - **Attempt:** Estimate the rotation's cost per byte of log and shrink the log (#71).
+    - **Outcome:** Did not work
+    - **Why:** The hasher's bucket rows are touched across every page once a few KiB have been inserted, so its 1 MiB (Q5) or 2 MiB (Q6) is a fixed cost. The earlier "1.3 MB plus 2.7 bytes per byte" model was wrong.
+  - **Attempt:** A lower quality in the daemon.
+    - **Outcome:** Did not use
+    - **Why:** At the daemon's live base of about 4.2 MB, even Q4's +1.0 MB crosses 5,000,000 bytes.
+  - **Attempt:** The daemon only compares sizes and starts `codex-mon monitor-logs --rotate` as a child, compressing at Q5.
+    - **Outcome:** Partial
+    - **Why:** Compression leaves the daemon's footprint, and the child (about 2 MB base + 1.8 MB) stays under the budget. Q5 costs 0.04 % in size on real logs. The installed measurement is recorded in the spec.
+- **Root cause:** A long-lived process's footprint keeps its largest burst, and the compressor's hasher is a fixed burst larger than the budget's headroom.
+- **Resolution:** `DaemonLogRotationService` and `monitor-logs --rotate`; `BROTLI_QUALITY` 6 → 5.
+- **Verification:** `daemon_log_rotation_service.test.rs` covers size threshold, missing logs, one child per due pass, and a failed or unstartable child. The offline and live footprints and the child's peak are measured after the reinstall.
+- **Prevention/follow-up:** Keep compression, TLS-heavy, or other fixed-cost work that is not needed on every tick out of the daemon process.
+- **Reusable learning:** When a long-lived process has a memory budget, check the fixed cost of a library's working state (hash tables, windows) against the headroom, not only how it scales with input. Run a fixed-cost job in a short-lived child.
+- **References:** `codex-switcher/src/distribution/daemon_log_rotation_service.rs`, `codex-switcher/src/logger.rs`, `2026-12-21-daemon-footprint-was-its-largest-burst.md`.

@@ -114,7 +114,10 @@ impl CommandDispatcher {
                 dry_run,
                 purge_data,
                 cancel,
-            }) => LogCommandService::monitor_logs(install, remove, dry_run, purge_data, cancel),
+                rotate,
+            }) => LogCommandService::monitor_logs(
+                install, remove, dry_run, purge_data, cancel, rotate,
+            ),
         }
     }
 }
