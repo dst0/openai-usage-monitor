@@ -1,0 +1,26 @@
+# 2026-12-21 — The daemon's footprint was the high-water mark of its largest burst
+
+- **Status:** Partial
+- **Task/context:** Post-install log and memory watch after the runtime review (spec item P7, `docs/specs/2026-12-13-runtime-log-review-and-improvement-plan.md`). The project keeps the daemon under 5 MB.
+- **Unexpected observation or failure:** The installed daemon reported 4,800 KB resident, up to 5,088 KB during polls, and a 5,552 KB peak, although `heap` found only 127 KB of live allocations.
+- **Evidence:**
+  - `vmmap` showed 3 MB of dirty but free pages in the default malloc zone (97 % fragmentation). The footprint never drops below the largest burst so far.
+  - Offline runs of the installed binary on a synthetic home without network (same `footprint` method) gave these peaks: idle 2,672 KB; 30 tails of 128 KiB 3,456 KB; the same tails escalated to 512 KiB 4,896 KB; rotating a 512 KiB log 7,120 KB.
+  - `cxi logs --rotate` peaks grew from 3,952 KB (1 KiB log) through 5,408 KB (128 KiB) to 6,464 KB (512 KiB): about 1.3 MB fixed plus 2.7 bytes per byte of log.
+  - The C `brotli` tool on the real logs: windows of 17–18 bits compress at least as well as 22.
+- **Approaches tried:**
+  - **Attempt:** Give freed pages back with `malloc_zone_pressure_relief(NULL, 0)` after each tick.
+    - **Outcome:** Did not work
+    - **Why:** On macOS 27.3 it released 0 KB in a C reproduction of the daemon's burst pattern, so the footprint stays at the burst high-water mark either way.
+  - **Attempt:** A 64 KiB Brotli window, which halves the C tool's memory.
+    - **Outcome:** Did not use
+    - **Why:** With a window of 16 bits or less, the Rust `brotli` crate picks hasher type 40, which it does not implement, and falls back to a hasher with default parameters of about 32 MiB.
+  - **Attempt:** Bound every burst. Each rollout tail goes into one exactly sized buffer with borrowed lines (`RolloutTail`), and the short tail is dropped before the extended read. Rotation streams the log into the archive at a 128 KiB window, with 128 KiB logs and 80 archives.
+    - **Outcome:** Partial
+    - **Why:** Tests bound both heap peaks and were red before the change. The installed result is recorded in the spec after the reinstall.
+- **Root cause:** The tail read doubled its buffer, copied every line, and kept the short tail alive during the extended read, every 2 seconds for up to 30 tasks. Rotation held the whole log plus a compressor sized for 4 MiB windows, inside the daemon's own process.
+- **Resolution:** See the attempt above. The watchdog probe also starts one `sqlite3` per probe instead of 31.
+- **Verification:** `extended_tail_read_holds_one_copy_of_the_tail` and `rotation_streams_the_log_through_a_compressor_sized_for_it` (counting allocator in `src/test_heap_peak.rs`), CI red before and green after, and the offline and live measurements after the reinstall.
+- **Prevention/follow-up:** Measure the live daemon's `phys_footprint_peak` after installs. The TLS cost of the per-tick usage requests was not isolated, because the offline method has no network.
+- **Reusable learning:** On macOS a long-lived process's footprint is the high-water mark of its largest allocation burst, and freed pages are not given back. Keep a memory budget by bounding bursts: exact-capacity buffers, borrowed slices instead of copied lines, one buffer at a time, and streaming instead of reading whole files.
+- **References:** `codex-switcher/src/switcher/rollout_tail.rs`, `codex-switcher/src/logger.rs`, `codex-switcher/src/test_heap_peak.rs`, AGENTS.md memory invariant.

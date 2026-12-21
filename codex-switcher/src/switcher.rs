@@ -50,6 +50,8 @@ mod restart_window_task_service;
 mod restart_worker_args_service;
 #[path = "switcher/restart_worker_dispatch_service.rs"]
 mod restart_worker_dispatch_service;
+#[path = "switcher/thread_rollout_inspector.rs"]
+mod rollout_tail;
 #[path = "switcher/shutdown_window_snapshot.rs"]
 mod shutdown_window_snapshot;
 #[path = "switcher/switch_outcome.rs"]
@@ -62,7 +64,6 @@ mod switch_trigger;
 mod thread_detection_service;
 #[path = "switcher/thread_identity.rs"]
 mod thread_identity;
-#[path = "switcher/thread_rollout_inspector.rs"]
 mod thread_rollout_inspector;
 #[path = "switcher/thread_rollout_state.rs"]
 mod thread_rollout_state;
@@ -86,6 +87,7 @@ pub use recovery_command_service::{
     dispatch_self_restart, restart_and_recover, resume_thread_interactive,
 };
 pub(crate) use restart_worker_args_service::RestartWorkerArgsService;
+pub(crate) use rollout_tail::RolloutTail;
 pub use switch_outcome::SwitchOutcome;
 pub use switch_trigger::SwitchTrigger;
 pub(crate) use thread_detection_service::quota_failure_timestamp;
@@ -99,7 +101,6 @@ pub use thread_identity::{
 pub(crate) use thread_identity::{
     is_valid_thread_id, retry_thread_link_in_background, retry_thread_link_natively_in_background,
 };
-pub(crate) use thread_rollout_inspector::read_rollout_tail_lines;
 pub use thread_rollout_inspector::{
     find_thread_rollout_path, inspect_thread_rollout_state, RECENT_QUOTA_WINDOW_SECS,
 };

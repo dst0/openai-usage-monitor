@@ -143,10 +143,10 @@ impl AuthRotationCheckpointService {
 
     fn active_turn_id(home: &Path, id: &str) -> Option<String> {
         let path = switcher::find_thread_rollout_path(home, id)?;
-        let lines = switcher::read_rollout_tail_lines(&path, PRE_STOP_TAIL_BYTES);
+        let tail = switcher::RolloutTail::read(&path, PRE_STOP_TAIL_BYTES);
         let mut active = None;
-        for line in lines {
-            let value: Value = serde_json::from_str(&line).ok()?;
+        for line in tail.lines() {
+            let value: Value = serde_json::from_str(line).ok()?;
             if value["type"] != "event_msg" {
                 continue;
             }
