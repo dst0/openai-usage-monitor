@@ -6,7 +6,7 @@ use crate::logger_archive_writer::ArchiveWriter;
 use chrono::Utc;
 use fs2::FileExt;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
 /// The daemon rotates its own log in its own process, and the Q6 compressor
@@ -34,21 +34,10 @@ pub fn archive_dir() -> PathBuf {
     log_dir().join("archive")
 }
 
-/// Streams `input` into `output` as one Brotli Q6 stream and returns `output`
-/// with the number of input bytes, holding only the compressor's own state.
-pub fn compress_brotli_q6_stream<W: Write>(
-    input: &mut impl Read,
-    output: W,
-) -> io::Result<(W, u64)> {
-    let mut writer = brotli::CompressorWriter::new(output, 4096, BROTLI_QUALITY, BROTLI_LGWIN);
-    let copied = io::copy(input, &mut writer)?;
-    Ok((writer.finish()?, copied))
-}
-
 /// Compresses a byte slice in memory; tests use it to build archives.
 #[cfg(test)]
 pub fn compress_brotli_q6(input: &[u8]) -> io::Result<Vec<u8>> {
-    compress_brotli_q6_stream(&mut &input[..], Vec::new()).map(|(output, _)| output)
+    ArchiveWriter::compress_q6(&mut &input[..], Vec::new()).map(|(output, _)| output)
 }
 
 /// Decompresses Brotli data.
@@ -135,7 +124,7 @@ pub fn rotate_file_if_needed(
         &archive_dir,
         &archive_file_name,
         &mut file,
-        compress_brotli_q6_stream,
+        ArchiveWriter::compress_q6,
     )?
     else {
         let _ = file.unlock();
