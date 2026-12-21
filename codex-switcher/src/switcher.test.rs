@@ -363,9 +363,9 @@ fn bounded_tail_can_discard_a_split_multibyte_prefix_and_read_the_terminal_event
     std::fs::write(&path, content.as_bytes()).unwrap();
     let cut_inside_last_character = prefix.len() - 2;
     let max_bytes = (content.len() - cut_inside_last_character) as u64;
-    let lines = thread_rollout_inspector::read_rollout_tail_lines(&path, max_bytes);
+    let tail = RolloutTail::read(&path, max_bytes);
     assert_eq!(
-        thread_rollout_inspector::inspect_thread_rollout_state_from_lines(&lines),
+        thread_rollout_inspector::inspect_thread_rollout_state_from_lines(&tail.lines()),
         ThreadRolloutState::CleanCompleted
     );
     std::fs::remove_file(path).unwrap();
@@ -381,9 +381,9 @@ fn bounded_tail_keeps_a_complete_event_at_an_exact_newline_boundary() {
     let prefix = "{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_started\"}}\n";
     let terminal = "{\"type\":\"event_msg\",\"payload\":{\"type\":\"task_complete\"}}\n";
     std::fs::write(&path, format!("{prefix}{terminal}")).unwrap();
-    let lines = thread_rollout_inspector::read_rollout_tail_lines(&path, terminal.len() as u64);
+    let tail = RolloutTail::read(&path, terminal.len() as u64);
     assert_eq!(
-        thread_rollout_inspector::inspect_thread_rollout_state_from_lines(&lines),
+        thread_rollout_inspector::inspect_thread_rollout_state_from_lines(&tail.lines()),
         ThreadRolloutState::CleanCompleted
     );
     std::fs::remove_file(path).unwrap();

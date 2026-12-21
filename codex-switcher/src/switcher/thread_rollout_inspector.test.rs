@@ -140,3 +140,84 @@ fn rollout_file_ending_in_outage_401_is_interrupted() {
     std::fs::remove_dir_all(&root).unwrap();
     assert_eq!(state, ThreadRolloutState::InterruptedByError);
 }
+
+/// Most recent rollouts are larger than 512 KiB, and a tail made only of
+/// telemetry the classifier skips sends every probe to the extended read.
+/// The daemon's watchdog repeats that probe for 30 tasks every 2 seconds,
+/// so the read must hold one copy of the tail, not the 128 KiB tail, a
+/// doubling read buffer, and a line-by-line copy of the 512 KiB tail at once.
+#[test]
+fn extended_tail_read_holds_one_copy_of_the_tail() {
+    let root = std::env::temp_dir().join(format!(
+        "codex-rollout-tail-peak-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
+    let sessions = root.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let tid = "01a07d3c-3008-75c2-87a6-2c5c75f0e4aa";
+    let mut content =
+        String::from(r#"{"type":"event_msg","payload":{"type":"task_started","turn_id":"t"}}"#);
+    content.push('\n');
+    let telemetry = format!(
+        r#"{{"type":"event_msg","payload":{{"type":"token_count","info":"{}"}}}}"#,
+        "x".repeat(3000)
+    );
+    while content.len() < 900_000 {
+        content.push_str(&telemetry);
+        content.push('\n');
+    }
+    std::fs::write(
+        sessions.join(format!("rollout-2026-12-21T00-00-00-{tid}.jsonl")),
+        content,
+    )
+    .unwrap();
+
+    let (state, peak) =
+        crate::test_heap_peak::peak_heap_bytes(|| inspect_thread_rollout_state(&root, tid));
+
+    assert_eq!(state, ThreadRolloutState::Unknown);
+    // The 512 KiB tail itself, plus its line index and one parsed record;
+    // holding the 128 KiB tail at the same time would exceed it.
+    assert!(
+        peak < 600 * 1024,
+        "extended tail read peaked at {peak} bytes"
+    );
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+/// A short tail that decides the state is the only read.
+#[test]
+fn a_deciding_short_tail_is_the_only_read() {
+    let root = std::env::temp_dir().join(format!(
+        "codex-rollout-short-tail-{}-{}",
+        std::process::id(),
+        chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0)
+    ));
+    let sessions = root.join("sessions");
+    std::fs::create_dir_all(&sessions).unwrap();
+    let tid = "01a07d3c-3008-75c2-87a6-2c5c75f0e4ab";
+    let telemetry = format!(
+        r#"{{"type":"event_msg","payload":{{"type":"token_count","info":"{}"}}}}"#,
+        "x".repeat(3000)
+    );
+    let mut content = String::new();
+    while content.len() < 900_000 {
+        content.push_str(&telemetry);
+        content.push('\n');
+    }
+    content.push_str(r#"{"type":"event_msg","payload":{"type":"task_complete","turn_id":"t"}}"#);
+    content.push('\n');
+    std::fs::write(
+        sessions.join(format!("rollout-2026-12-21T00-00-00-{tid}.jsonl")),
+        content,
+    )
+    .unwrap();
+
+    let (state, peak) =
+        crate::test_heap_peak::peak_heap_bytes(|| inspect_thread_rollout_state(&root, tid));
+
+    assert_eq!(state, ThreadRolloutState::CleanCompleted);
+    assert!(peak < 192 * 1024, "short tail read peaked at {peak} bytes");
+    std::fs::remove_dir_all(root).unwrap();
+}

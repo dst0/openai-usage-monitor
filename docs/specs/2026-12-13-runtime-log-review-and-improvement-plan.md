@@ -248,6 +248,45 @@ Results (2026-12-13):
    needs watching: the daemon should make the selected workspace active
    without a failed tick.
 
+### P7 — Keep the daemon's memory peak under its 5 MB budget (F12)
+
+F12, found in the 8-day post-install watch (2026-12-13 to 2026-12-21): the
+installed daemon sat at 4,800 KB (`footprint`, `phys_footprint`), rose to
+5,088 KB during polls, and had peaked at 5,552 KB. Only 127 KB of its heap
+was live; 3 MB were freed pages that macOS keeps in the footprint (97 %
+fragmentation), so the footprint is the high-water mark of the largest
+burst. Offline measurements of the installed binary on a synthetic home
+(no network, same `footprint` method) named the bursts:
+
+| Burst | Peak |
+| --- | --- |
+| idle daemon | 2,672 KB |
+| 30 rollout tails of 128 KiB (watchdog probe every 2 s) | 3,456 KB |
+| the same tails escalated to 512 KiB | 4,896 KB |
+| rotating a 512 KiB log | 7,120 KB |
+
+The tail read grew its buffer by doubling, copied every line into its own
+`String`, and kept the 128 KiB tail alive during the 512 KiB read; 21 of the
+owner's 30 recent rollouts are larger than 512 KiB. Rotation read the whole
+log into memory and compressed it with a 4 MiB window; the Q6 compressor
+itself costs about 1.3 MB plus 2.7 bytes per byte of log.
+`malloc_zone_pressure_relief` released nothing on macOS 27.3, so giving
+memory back is not an option.
+
+Acceptance criteria:
+
+1. A rollout tail is one buffer of exactly its size with borrowed lines
+   (`RolloutTail`), and the short tail is dropped before the extended read;
+   a test bounds the extended read's heap peak below 640 KiB (red before).
+2. Rotation streams the log into the archive through Brotli Q6 with a
+   128 KiB window, at 128 KiB logs and 80 archives (the same 10 MiB of
+   history); a test bounds its heap peak below 4 MiB and checks the archive
+   decompresses to the exact log (red before).
+3. The watchdog probe starts one `sqlite3` per probe instead of 31 (the
+   recent-threads query already filters archived and subagent tasks).
+4. After installing from `main`, the same offline measurement and the live
+   daemon's `phys_footprint_peak` stay under 5,000,000 bytes.
+
 ### Backlog (from the learning journal; class a = code work possible now)
 
 | Priority | Item | Size | Source |

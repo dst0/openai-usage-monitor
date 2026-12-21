@@ -1,3 +1,4 @@
+use super::rollout_tail::RolloutTail;
 use super::ThreadRolloutState;
 use crate::rollout_storage::thread_rollout_location::ThreadRolloutLocation;
 use crate::rollout_storage::thread_rollout_locator::ThreadRolloutLocator;
@@ -20,57 +21,21 @@ pub fn find_thread_rollout_path(
     }
 }
 
-/// Reads lines from the tail of a rollout file without reading the whole file into memory.
-pub fn read_rollout_tail_lines(path: &std::path::Path, max_bytes: u64) -> Vec<String> {
-    use std::io::{Read, Seek, SeekFrom};
-    let mut file = match std::fs::File::open(path) {
-        Ok(f) => f,
-        Err(_) => return Vec::new(),
-    };
-    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
-    let seek_pos = len.saturating_sub(max_bytes);
-    let begins_at_record = if seek_pos == 0 {
-        true
-    } else {
-        let mut preceding = [0u8; 1];
-        if file.seek(SeekFrom::Start(seek_pos - 1)).is_err()
-            || file.read_exact(&mut preceding).is_err()
-        {
-            return Vec::new();
-        }
-        preceding[0] == b'\n'
-    };
-    if file.seek(SeekFrom::Start(seek_pos)).is_err() {
-        return Vec::new();
+/// The first tail read: enough for almost every task's latest turn.
+const SHORT_TAIL_BYTES: u64 = 128 * 1024;
+/// Read only when the short tail holds no record that decides the state.
+const EXTENDED_TAIL_BYTES: u64 = 512 * 1024;
+
+/// The tail that decides the thread's state: the short tail, or, when it
+/// holds only records the classifier skips, the extended one. The short
+/// tail is dropped before the extended read, so only one is held at a time.
+pub(crate) fn read_deciding_tail(path: &std::path::Path) -> RolloutTail {
+    let short = RolloutTail::read(path, SHORT_TAIL_BYTES);
+    if inspect_thread_rollout_state_from_lines(&short.lines()) != ThreadRolloutState::Unknown {
+        return short;
     }
-    let mut buf = Vec::new();
-    let expected = len - seek_pos;
-    if file.take(expected).read_to_end(&mut buf).is_err() || buf.len() as u64 != expected {
-        return Vec::new();
-    }
-    // A terminal record without a newline may still be in the middle of a
-    // write. The caller must not infer an active turn from the older record.
-    if buf.last() != Some(&b'\n') {
-        return Vec::new();
-    }
-    // Replacement characters can turn a malformed latest event into an
-    // unfamiliar but parseable payload and expose an older task_started.
-    // A seek into an old record may also split a UTF-8 code point. Discard
-    // that fragment as bytes; only complete records need to decode strictly.
-    if !begins_at_record {
-        let Some(fragment_end) = buf.iter().position(|byte| *byte == b'\n') else {
-            return Vec::new();
-        };
-        buf.drain(..=fragment_end);
-    }
-    let text = match String::from_utf8(buf) {
-        Ok(text) => text,
-        Err(_) => return Vec::new(),
-    };
-    text.lines()
-        .map(|l| l.trim().to_string())
-        .filter(|l| !l.is_empty())
-        .collect()
+    drop(short);
+    RolloutTail::read(path, EXTENDED_TAIL_BYTES)
 }
 
 /// Fails closed: any non-null, non-blank value counts as a final message, so
@@ -84,9 +49,9 @@ fn has_final_agent_message(payload: Option<&serde_json::Value>) -> bool {
 }
 
 /// Inspects lines from the end of a rollout to determine the state of the latest turn.
-pub fn inspect_thread_rollout_state_from_lines(lines: &[String]) -> ThreadRolloutState {
+pub fn inspect_thread_rollout_state_from_lines<S: AsRef<str>>(lines: &[S]) -> ThreadRolloutState {
     for line in lines.iter().rev() {
-        let val = match serde_json::from_str::<serde_json::Value>(line) {
+        let val = match serde_json::from_str::<serde_json::Value>(line.as_ref()) {
             Ok(v) => v,
             Err(_) => return ThreadRolloutState::Unknown,
         };
@@ -161,16 +126,10 @@ pub fn inspect_thread_rollout_state(
     codex_home: &std::path::Path,
     thread_id: &str,
 ) -> ThreadRolloutState {
-    if let Some(path) = find_thread_rollout_path(codex_home, thread_id) {
-        let lines = read_rollout_tail_lines(&path, 131072);
-        let state = inspect_thread_rollout_state_from_lines(&lines);
-        if state != ThreadRolloutState::Unknown {
-            return state;
-        }
-        let extended_lines = read_rollout_tail_lines(&path, 524288);
-        return inspect_thread_rollout_state_from_lines(&extended_lines);
+    match find_thread_rollout_path(codex_home, thread_id) {
+        Some(path) => inspect_thread_rollout_state_from_lines(&read_deciding_tail(&path).lines()),
+        None => ThreadRolloutState::Unknown,
     }
-    ThreadRolloutState::Unknown
 }
 
 #[cfg(test)]

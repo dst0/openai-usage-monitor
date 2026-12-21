@@ -2,16 +2,25 @@ use crate::distribution::monitor_log_lifecycle_lock::MonitorLogLifecycleLock;
 use crate::distribution::{LogRedactionService, MonitorLogIoService};
 use crate::logger_archive_info::ArchiveInfo;
 use crate::logger_archive_result::ArchiveResult;
+use crate::logger_archive_writer::ArchiveWriter;
 use chrono::Utc;
 use fs2::FileExt;
 use std::fs::File;
-use std::io::{self, Read, Seek, SeekFrom, Write};
+use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-pub const DEFAULT_MAX_LOG_SIZE: u64 = 512 * 1024; // 512 KB
-pub const DEFAULT_MAX_ARCHIVES: usize = 20;
+/// The daemon rotates its own log in its own process, and the Q6 compressor
+/// needs about 1.3 MB plus 2.7 bytes per byte of log. 128 KiB logs keep that
+/// peak inside the daemon's 5 MB budget; 80 archives keep the same 10 MiB of
+/// history that 20 archives of 512 KiB did.
+pub const DEFAULT_MAX_LOG_SIZE: u64 = 128 * 1024;
+pub const DEFAULT_MAX_ARCHIVES: usize = 80;
 pub const BROTLI_QUALITY: u32 = 6;
-pub const BROTLI_LGWIN: u32 = 22;
+/// A 128 KiB window spans a whole rotated log. It compresses Monitor logs at
+/// least as well as the former 4 MiB window and caps the ring buffer at
+/// 256 KiB instead of 8 MiB. A window of 64 KiB or less is not an
+/// option: this Brotli crate then falls back to a hasher of 32 MiB.
+pub const BROTLI_LGWIN: u32 = 17;
 
 pub fn log_dir() -> PathBuf {
     crate::storage::codex_home().join("log")
@@ -25,15 +34,10 @@ pub fn archive_dir() -> PathBuf {
     log_dir().join("archive")
 }
 
-/// Compresses arbitrary byte data with Brotli Quality 6 (same configuration used
-/// across benchmark evidence and recovery testing).
+/// Compresses a byte slice in memory; tests use it to build archives.
+#[cfg(test)]
 pub fn compress_brotli_q6(input: &[u8]) -> io::Result<Vec<u8>> {
-    let mut output = Vec::new();
-    let mut writer = brotli::CompressorWriter::new(&mut output, 4096, BROTLI_QUALITY, BROTLI_LGWIN);
-    writer.write_all(input)?;
-    writer.flush()?;
-    drop(writer);
-    Ok(output)
+    ArchiveWriter::compress_q6(&mut &input[..], Vec::new()).map(|(output, _)| output)
 }
 
 /// Decompresses Brotli data.
@@ -106,18 +110,7 @@ pub fn rotate_file_if_needed(
         return Ok(None);
     }
 
-    let mut content = Vec::with_capacity(size as usize);
     file.seek(SeekFrom::Start(0))?;
-    file.read_to_end(&mut content)?;
-
-    if content.is_empty() {
-        let _ = file.unlock();
-        return Ok(None);
-    }
-
-    let compressed = compress_brotli_q6(&content)?;
-    let compressed_len = compressed.len() as u64;
-
     let now_str = Utc::now().format("%Y%m%d-%H%M%S").to_string();
     let archive_file_name = format!("{archive_prefix}-{now_str}.log.br");
     let archive_path = path
@@ -126,11 +119,17 @@ pub fn rotate_file_if_needed(
         .join("archive")
         .join(&archive_file_name);
 
-    let mut archive_file =
-        MonitorLogIoService::create_archive_file(&archive_dir, &archive_file_name)?;
-    archive_file.write_all(&compressed)?;
-    archive_file.sync_all()?;
-    drop(archive_file);
+    // Streamed: the log is never held in memory, whole or compressed.
+    let Some((original_bytes, compressed_len)) = ArchiveWriter::write_or_remove(
+        &archive_dir,
+        &archive_file_name,
+        &mut file,
+        ArchiveWriter::compress_q6,
+    )?
+    else {
+        let _ = file.unlock();
+        return Ok(None);
+    };
 
     // Truncate original file to 0 bytes while preserving active handles (e.g. launchd stdio)
     file.set_len(0)?;
@@ -142,7 +141,7 @@ pub fn rotate_file_if_needed(
 
     Ok(Some(ArchiveResult {
         archive_path,
-        original_bytes: content.len() as u64,
+        original_bytes,
         compressed_bytes: compressed_len,
     }))
 }

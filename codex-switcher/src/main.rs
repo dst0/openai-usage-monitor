@@ -12,6 +12,7 @@ mod log_command_service;
 pub mod logger;
 mod logger_archive_info;
 mod logger_archive_result;
+mod logger_archive_writer;
 mod models;
 mod oauth;
 mod quota;
@@ -26,6 +27,8 @@ mod storage;
 mod strategy;
 mod switch_command_service;
 mod switcher;
+#[cfg(test)]
+mod test_heap_peak;
 #[cfg(test)]
 mod test_live_system;
 mod window_action;
@@ -95,3 +98,7 @@ fn main() {
         crate::runtime_print!("WORKER_RESULT passed");
     }
 }
+
+#[cfg(test)]
+#[global_allocator]
+static TEST_ALLOCATOR: test_heap_peak::CountingAllocator = test_heap_peak::CountingAllocator;

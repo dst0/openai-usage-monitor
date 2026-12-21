@@ -9,12 +9,8 @@ pub(crate) fn quota_failure_timestamp(
     thread_id: &str,
 ) -> Option<i64> {
     let path = find_thread_rollout_path(codex_home, thread_id)?;
-    let mut lines = super::thread_rollout_inspector::read_rollout_tail_lines(&path, 131072);
-    if super::thread_rollout_inspector::inspect_thread_rollout_state_from_lines(&lines)
-        == ThreadRolloutState::Unknown
-    {
-        lines = super::thread_rollout_inspector::read_rollout_tail_lines(&path, 524288);
-    }
+    let tail = super::thread_rollout_inspector::read_deciding_tail(&path);
+    let lines = tail.lines();
     if super::thread_rollout_inspector::inspect_thread_rollout_state_from_lines(&lines)
         != ThreadRolloutState::InterruptedByQuota
     {
@@ -81,9 +77,12 @@ fn detect_quota_blocked_user_threads_since_at(
     now: i64,
     window_secs: i64,
 ) -> Vec<String> {
+    // The recent-threads query already keeps only unarchived, non-subagent
+    // tasks; a second sqlite3 process per task (31 per probe, every 2 s while
+    // the watchdog runs) only repeated that filter.
     get_most_recent_threads(codex_home, 30)
         .into_iter()
-        .filter(|thread_id| is_user_thread(codex_home, thread_id))
+        .filter(|thread_id| is_valid_thread_id(thread_id))
         .filter(|thread_id| recent_quota_failure(codex_home, thread_id, now, window_secs))
         .collect()
 }
