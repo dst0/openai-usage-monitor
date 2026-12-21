@@ -148,3 +148,37 @@ fn logger_and_audit_share_redaction_before_brotli_rotation() {
     assert!(!roundtrip.contains("quoted.user@example.test"));
     assert!(roundtrip.contains("[PATH]"));
 }
+
+/// The daemon rotates its own log in its own process, so the rotation's
+/// peak counts against the daemon's memory budget. Streaming the log through
+/// a compressor sized for one log keeps that peak bounded; reading the whole
+/// log into memory and compressing it with a 4 MiB window did not.
+#[test]
+fn rotation_streams_the_log_through_a_compressor_sized_for_it() {
+    let temp_dir = temporary_dir("rotate-peak");
+    let log_file = temp_dir.join("switcher.log");
+    let line = "2026-12-21T00:00:00.000000+00:00 [INFO] [AUDIT] Active sprint=50.0% weekly=80.0% multiplier=1 credits=1 account_ref=acct_0123456789abcdef\n";
+    let content = line.repeat(DEFAULT_MAX_LOG_SIZE as usize / line.len() + 1);
+    fs::write(&log_file, &content).unwrap();
+
+    let (result, peak) = crate::test_heap_peak::peak_heap_bytes(|| {
+        rotate_file_if_needed(
+            &log_file,
+            "switcher",
+            DEFAULT_MAX_LOG_SIZE,
+            DEFAULT_MAX_ARCHIVES,
+        )
+    });
+
+    let archive = result.unwrap().unwrap();
+    assert_eq!(archive.original_bytes, content.len() as u64);
+    assert_eq!(
+        decompress_brotli(&fs::read(&archive.archive_path).unwrap()).unwrap(),
+        content.as_bytes()
+    );
+    assert_eq!(fs::metadata(&log_file).unwrap().len(), 0);
+    assert!(
+        peak < 4 * 1024 * 1024,
+        "log rotation peaked at {peak} bytes"
+    );
+}
