@@ -1,3 +1,4 @@
+use super::daemon_log_rotation_service::DaemonLogRotationService;
 use super::daemon_loop_pacer::DaemonLoopPacer;
 use super::daemon_tick_context::DaemonTickContext;
 use super::daemon_tick_service::DaemonTickService;
@@ -65,10 +66,7 @@ impl DaemonLoopService {
         let mut pacer = DaemonLoopPacer::new(Instant::now(), Utc::now().timestamp());
 
         loop {
-            let _ = crate::logger::rotate_all_logs(
-                crate::logger::DEFAULT_MAX_LOG_SIZE,
-                crate::logger::DEFAULT_MAX_ARCHIVES,
-            );
+            DaemonLogRotationService::run_if_needed();
             let tick_started = Instant::now();
             pacer.tick_started(tick_started, Utc::now().timestamp());
             let result = DaemonTickService::run_in_loop(&mut context, tick_started);

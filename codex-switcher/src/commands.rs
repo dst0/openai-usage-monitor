@@ -204,6 +204,10 @@ pub(super) enum Commands {
         /// Arm the restart cancellation marker safely
         #[arg(long)]
         cancel: bool,
+        /// Rotate the Monitor logs that reached their size (the daemon runs
+        /// this as a child so compression stays out of its footprint)
+        #[arg(long)]
+        rotate: bool,
     },
 }
 

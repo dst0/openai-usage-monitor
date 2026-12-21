@@ -9,13 +9,16 @@ use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 
-/// The daemon rotates its own log in its own process, and the Q6 compressor
-/// needs about 1.3 MB plus 2.7 bytes per byte of log. 128 KiB logs keep that
-/// peak inside the daemon's 5 MB budget; 80 archives keep the same 10 MiB of
-/// history that 20 archives of 512 KiB did.
+/// Rotation compresses in a child process the daemon starts
+/// (`monitor-logs --rotate`), because the compressor's hasher alone needs
+/// 1 MiB (Q5) to 2 MiB (Q6) for any log over a few KiB, which the daemon's
+/// 5 MB budget cannot hold on top of its own footprint. 80 archives of
+/// 128 KiB keep the same 10 MiB of history as 20 archives of 512 KiB did.
 pub const DEFAULT_MAX_LOG_SIZE: u64 = 128 * 1024;
 pub const DEFAULT_MAX_ARCHIVES: usize = 80;
-pub const BROTLI_QUALITY: u32 = 6;
+/// Q5 compresses Monitor logs within 0.1 % of Q6 and needs 1 MiB less, which
+/// keeps the rotation child under 5 MB.
+pub const BROTLI_QUALITY: u32 = 5;
 /// A 128 KiB window spans a whole rotated log. It compresses Monitor logs at
 /// least as well as the former 4 MiB window and caps the ring buffer at
 /// 256 KiB instead of 8 MiB. A window of 64 KiB or less is not an
@@ -37,7 +40,7 @@ pub fn archive_dir() -> PathBuf {
 /// Compresses a byte slice in memory; tests use it to build archives.
 #[cfg(test)]
 pub fn compress_brotli_q6(input: &[u8]) -> io::Result<Vec<u8>> {
-    ArchiveWriter::compress_q6(&mut &input[..], Vec::new()).map(|(output, _)| output)
+    ArchiveWriter::compress(&mut &input[..], Vec::new()).map(|(output, _)| output)
 }
 
 /// Decompresses Brotli data.
@@ -88,7 +91,7 @@ macro_rules! log_error {
 }
 
 /// Checks a log file and, if its size exceeds `max_size_bytes`, rotates it by
-/// compressing the content with Brotli Q6 into `~/.codex/log/archive/`, truncating the
+/// compressing the content with Brotli Q5 into `~/.codex/log/archive/`, truncating the
 /// original file (preserving launchd/process append handles), and pruning older archives.
 pub fn rotate_file_if_needed(
     path: &Path,
@@ -124,7 +127,7 @@ pub fn rotate_file_if_needed(
         &archive_dir,
         &archive_file_name,
         &mut file,
-        ArchiveWriter::compress_q6,
+        ArchiveWriter::compress,
     )?
     else {
         let _ = file.unlock();
@@ -146,38 +149,32 @@ pub fn rotate_file_if_needed(
     }))
 }
 
+/// The Monitor's own active logs and their archive name prefixes.
+pub fn rotated_logs() -> [(PathBuf, &'static str); 3] {
+    let home = crate::storage::codex_home();
+    [
+        (switcher_log_path(), "switcher"),
+        (
+            home.join("account-switcher-daemon.log"),
+            "account-switcher-daemon",
+        ),
+        (
+            home.join("account-switcher-daemon.err"),
+            "account-switcher-daemon-err",
+        ),
+    ]
+}
+
 /// Rotates switcher.log as well as daemon stdout and stderr logs if they exceed max size.
 pub fn rotate_all_logs(max_size_bytes: u64, max_archives: usize) -> Vec<ArchiveResult> {
-    let mut results = Vec::new();
-
-    let switcher_log = switcher_log_path();
-    if let Ok(Some(res)) =
-        rotate_file_if_needed(&switcher_log, "switcher", max_size_bytes, max_archives)
-    {
-        results.push(res);
-    }
-
-    let daemon_log = crate::storage::codex_home().join("account-switcher-daemon.log");
-    if let Ok(Some(res)) = rotate_file_if_needed(
-        &daemon_log,
-        "account-switcher-daemon",
-        max_size_bytes,
-        max_archives,
-    ) {
-        results.push(res);
-    }
-
-    let daemon_err = crate::storage::codex_home().join("account-switcher-daemon.err");
-    if let Ok(Some(res)) = rotate_file_if_needed(
-        &daemon_err,
-        "account-switcher-daemon-err",
-        max_size_bytes,
-        max_archives,
-    ) {
-        results.push(res);
-    }
-
-    results
+    rotated_logs()
+        .iter()
+        .filter_map(|(path, prefix)| {
+            rotate_file_if_needed(path, prefix, max_size_bytes, max_archives)
+                .ok()
+                .flatten()
+        })
+        .collect()
 }
 
 fn prune_archives(dir: &File, prefix: &str, keep_count: usize) {

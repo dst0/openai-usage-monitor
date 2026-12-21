@@ -287,6 +287,20 @@ Acceptance criteria:
 4. After installing from `main`, the same offline measurement and the live
    daemon's `phys_footprint_peak` stay under 5,000,000 bytes.
 
+Result after #71 (installed 2026-12-21, same methods): the tail bursts fell
+(30 tails of 128 KiB 3,456 → 3,200 KB; escalated to 512 KiB 4,896 →
+3,808 KB) and the live daemon idles at 4,160–4,272 KB instead of 4,800 KB.
+Rotation did not: rotating a 140 KiB log still peaked at 5,728 KB, because
+the Q6 hasher's 2 MiB is filled by any log over a few KiB (the "2.7 bytes per
+byte" estimate was wrong), and the live daemon reached 9,680 KB at its first
+start after the install, when it rotated the old 490 KB and 464 KB logs.
+
+5. The daemon never compresses: `DaemonLogRotationService` compares log
+   sizes and starts `codex-mon monitor-logs --rotate` as a child, which
+   rotates with Brotli Q5 (the same size as Q6 on Monitor logs, 1 MiB less
+   hasher). The daemon's footprint and the child's peak both stay under
+   5,000,000 bytes.
+
 ### Backlog (from the learning journal; class a = code work possible now)
 
 | Priority | Item | Size | Source |

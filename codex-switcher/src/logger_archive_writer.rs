@@ -10,12 +10,12 @@ use std::io::{self, Read, Write};
 pub struct ArchiveWriter;
 
 impl ArchiveWriter {
-    /// Streams `input` into `output` as one Brotli Q6 stream and returns
+    /// Streams `input` into `output` as one Brotli stream and returns
     /// `output` with the number of input bytes, holding only the
     /// compressor's own state. `BrotliCompress` reports a failed final write,
     /// which the writer adapter of the locked Brotli 9.0 drops when it
     /// finishes the stream.
-    pub fn compress_q6<W: Write>(input: &mut impl Read, mut output: W) -> io::Result<(W, u64)> {
+    pub fn compress<W: Write>(input: &mut impl Read, mut output: W) -> io::Result<(W, u64)> {
         let params = brotli::enc::BrotliEncoderParams {
             quality: BROTLI_QUALITY as i32,
             lgwin: BROTLI_LGWIN as i32,

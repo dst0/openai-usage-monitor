@@ -5,7 +5,7 @@ pub(super) struct LogCommandService;
 impl LogCommandService {
     pub(super) fn logs(lines: usize, archives: bool, rotate: bool) -> Result<(), String> {
         if rotate {
-            println!("🔄 Rotating switcher logs with Brotli Q6 compression...");
+            println!("🔄 Rotating switcher logs with Brotli Q5 compression...");
             let results = logger::rotate_all_logs(0, logger::DEFAULT_MAX_ARCHIVES);
             if results.is_empty() {
                 println!("ℹ️ No non-empty log files found to rotate.");
@@ -52,8 +52,9 @@ impl LogCommandService {
         dry_run: bool,
         purge_data: bool,
         cancel: bool,
+        rotate: bool,
     ) -> Result<(), String> {
-        let modes = [install, remove, dry_run, cancel]
+        let modes = [install, remove, dry_run, cancel, rotate]
             .iter()
             .filter(|enabled| **enabled)
             .count();
@@ -65,6 +66,9 @@ impl LogCommandService {
             distribution::MonitorLogCleanupService::remove(purge_data)
         } else if cancel {
             distribution::MonitorLogCleanupService::cancel_recovery()
+        } else if rotate {
+            logger::rotate_all_logs(logger::DEFAULT_MAX_LOG_SIZE, logger::DEFAULT_MAX_ARCHIVES);
+            Ok(())
         } else {
             distribution::MonitorLogCleanupService::print_plan(purge_data)
         }
@@ -76,7 +80,7 @@ impl LogCommandService {
             println!("ℹ️ No compressed log archives found in ~/.codex/log/archive/.");
             return Ok(());
         }
-        println!("\n📦 Brotli-Compressed Log Archives (Q6):");
+        println!("\n📦 Brotli-Compressed Log Archives:");
         println!(
             "{:<44} {:>12} {:>14} {:>10}",
             "ARCHIVE", "COMPRESSED", "UNCOMPRESSED", "SAVINGS"

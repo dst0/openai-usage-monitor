@@ -681,7 +681,7 @@ and exact `recovery-runs/restart-<operation>.log` files through fd-anchored,
 no-follow opens. Each input line is capped at 1 MiB; malformed Brotli, invalid
 UTF-8, oversized lines, symlinks, or concurrent mutation fail closed without
 replacing the source. Unchanged sanitized files keep their inode, changed files
-are atomically replaced at mode `0600`, and closed archives remain Brotli Q6. Archives written before the 128 KiB window still decompress; the migration rewrites a changed one with the new window.
+are atomically replaced at mode `0600`, and closed archives stay Brotli: Q5 with a 128 KiB window since 2026-12-21. Older Q6 archives still decompress; the migration rewrites a changed one with the new settings.
 Foreign files and official Codex Desktop session logs are never migrated.
 Directory enumeration is capped at 4096 entries and 1 MiB of names; an I/O
 error from directory iteration also fails closed rather than being accepted as
@@ -771,7 +771,7 @@ Detection runs through a two-phase analysis pipeline before terminating or resta
 | `RECENT_QUOTA_WINDOW_SECS` | `14400` (4 hours) | Lookback window for resuming threads interrupted by quota/credit exhaustion. |
 | `recent_threads` SQLite limit | `30` | Number of recent unarchived user threads queried from `state_5.sqlite` (`ORDER BY updated_at DESC LIMIT 30`). |
 | `RolloutTail` buffer | `131072` bytes (128 KB), `524288` (512 KB) when needed | Tail seek window for inspecting `.jsonl` rollout events, avoiding reading entire multi-hundred MB logs into RAM. One exactly sized buffer, lines borrowed from it. |
-| Monitor log rotation | `128 KiB` per log, `80` archives, Brotli Q6, `128 KiB` window | Streamed from the log into the archive, so the daemon's rotation peak stays inside its 5 MB budget. The same 10 MiB of history as the former 20 archives of 512 KiB. |
+| Monitor log rotation | `128 KiB` per log, `80` archives, Brotli Q5, `128 KiB` window | The daemon only compares sizes and starts `codex-mon monitor-logs --rotate` as a child, which streams each due log into its archive, so compression never enters the daemon's 5 MB footprint. Q5 compresses Monitor logs within 0.1 % of Q6 with 1 MiB less. The same 10 MiB of history as the former 20 archives of 512 KiB. |
 | App shutdown cooldown | `600 ms` | Grace period after `pgrep` exit for macOS `LaunchServices` cleanup. |
 | App launch verification | `3` attempts, up to `15 s` each + `2 s` settle | Uses `open -n`, requires exactly one new exact-main PID, and rejects a PID that changes during settling. |
 | Desktop IPC startup | up to `90 s` | Waits for the relaunched Desktop's same-user IPC socket, validating owner, mode, peer UID, and socket identity. |
